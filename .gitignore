@@ -1,0 +1,16 @@
+# 项目记忆：只提交可共享的 project_memory.md / handoff.md
+.ai-memory/*/
+!.ai-memory/project_memory.md
+!.ai-memory/handoff.md
+
+# 依赖与锁文件（本项目零依赖，防未来误提交）
+node_modules/
+package-lock.json
+
+# 临时/日志/系统文件
+*.log
+*.tmp
+*.bak
+.writetest-*
+.DS_Store
+Thumbs.db

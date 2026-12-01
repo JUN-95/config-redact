@@ -1,0 +1,21 @@
+{
+  "name": "env-drift",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地环境变量漂移检测器：对比 .env / CI / 云 CLI 三方变量，默认哈希化输出，不上传任何值",
+  "main": "src/cli.js",
+  "bin": {
+    "envdrift": "bin/envdrift.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check bin/envdrift.js && node --check src/cli.js && node --check src/compare.js && node --check src/mask.js && node --check src/report.js && node --check src/sources/env-file.js && node --check src/sources/ci.js && node --check src/sources/cloud.js",
+    "help": "node bin/envdrift.js --help"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {}
+}

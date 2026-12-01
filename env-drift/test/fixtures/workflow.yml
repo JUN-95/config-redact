@@ -1,0 +1,19 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: staging
+      PORT: 3000
+      CI_ONLY_FLAG: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy
+        with:
+          command: deploy --prod
+        env:
+          SPACED_KEY: same-value
