@@ -25,8 +25,8 @@
 ## 未完成项（下一步）
 
 - 无。`TECH.md` §10 的 M3「来源插件化」仅在确有第 4 类来源需求时启动，当前不提前实现
-- 未代为提交 git：工作区留有 `src/cli.js`、`src/report.js` 修改与 `Plan/`、`test/check.red.test.js` 新增，待用户审阅后自行提交
-- 回滚点：基线 `fa55949`；可用 `git checkout -- <file>` 回滚单文件
+- 回滚点：基线 `fa55949`；Wave 3 提交 `c6fd855`（含蒸馏后 project_memory.md / handoff.md、Plan/3 plan、check.red.test.js、README、cli.js、report.js，共 7 文件）
+- 已蒸馏：`daily.md` 8199 → 2497 字符，原文留 `daily.md.bak`（忽略目录，不入库）
 
 ## 阻塞项
 
