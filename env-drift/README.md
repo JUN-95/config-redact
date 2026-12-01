@@ -1,6 +1,6 @@
 # envdrift — 环境变量漂移检测器
 
-> 项目状态：**Wave 2 完成**。`scan` 已可用，全量测试 **33/33** 通过。
+> 项目状态：**Wave 3 完成**。`scan` 与 CI 门禁 `check` 均可用，全量测试 **47/47** 通过。
 > 规格来源：`PROMPT.md`（任务书）/ `TECH.md`（技术设计），两者均未改动。
 
 ## 一句话目标
@@ -24,7 +24,14 @@ node bin/envdrift.js scan \
   --cloud "<只读云CLI命令>" \
   --format json            # 或 table（默认）
 
-npm test                   # 33/33
+# CI 门禁：默认输出 PR 评论 markdown
+node bin/envdrift.js check \
+  --local .env \
+  --ci .github/workflows/app.yml \
+  --cloud "<只读云CLI命令>" \
+  --format markdown        # 或 json / table
+
+npm test                   # 47/47
 npm run check              # 全文件语法检查
 ```
 
@@ -33,6 +40,27 @@ npm run check              # 全文件语法检查
 | 0 | 三方一致，无漂移 |
 | 1 | 存在漂移，或某个来源采集失败/超时 |
 | 2 | 输入或环境错误（缺参数、文件不存在、YAML 错误） |
+
+`check` 的退出码 1 还包含来源采集失败或超时，可直接用作 CI 步骤的失败条件。
+
+## CI 门禁：`check`
+
+- 默认输出可直接贴进 PR 的 markdown：结论、分类统计、非 `ok` 项表格、来源状态、生成标记。
+- 无漂移输出 `✅ 未发现环境变量漂移。`；有漂移输出 `❌ 发现 N 项漂移。` 并列出明细。
+- `check` 拒绝 `--show-values`；markdown/json 均不含时间戳与错误原文，重复执行逐字一致。
+- 云命令失败时来源标为 `failed`（或 `timeout`），退出码 1，报告不回显 stderr 原文。
+
+```markdown
+## envdrift 环境变量漂移检查
+
+❌ 发现 7 项漂移。
+
+统计：extra=4  missing=1  ok=2  value-diff=2
+
+| 状态 | 变量 | env | ci | cloud | 哈希 |
+| --- | --- | --- | --- | --- | --- |
+| value-diff | DATABASE_URL | Y | - | Y | a023d581 |
+```
 
 ## status 判定（以 cloud 为基准）
 
@@ -45,7 +73,7 @@ npm run check              # 全文件语法检查
 
 CI 只提供键名不提供值，因此 `with` / `env` 声明的变量名可以被追踪，但无法比对值。
 
-## 已完成（Wave 1 + Wave 2）
+## 已完成（Wave 1 + Wave 2 + Wave 3）
 
 1. `.env` 解析：注释/空行/BOM/trim、空值保留、非法键行号汇总、10k 值不截断
 2. CI 变量名抽取：零依赖缩进解析 `env` / `with`，方括号语法闸门，不读取密钥值
@@ -54,6 +82,7 @@ CI 只提供键名不提供值，因此 `with` / `env` 声明的变量名可以�
 5. 三方比对：并集排序、presence 位图、cloud 基准 status、`--ignore-case`
 6. 报告渲染：table / json；`sources` 剥离 `values`，结构上杜绝明文外泄
 7. `cli.scan`：参数校验、三来源采集、来源 status 标注、stdout/stderr 分流、退出码 0/1/2
+8. Wave 3：`cli.check` CI 门禁、PR 评论 markdown、错误原文剥离与确定性输出（47/47 测试）
 
 ## 核心功能范围（MVP）
 
@@ -75,7 +104,7 @@ CI 只提供键名不提供值，因此 `with` / `env` 声明的变量名可以�
 env-drift/
 ├── bin/envdrift.js             CLI 入口
 ├── src/
-│   ├── cli.js                  参数分派 + scan 实现
+│   ├── cli.js                  参数分派 + scan / check 实现
 │   ├── sources/
 │   │   ├── env-file.js         .env 解析
 │   │   ├── ci.js               CI 变量名抽取
@@ -87,6 +116,7 @@ env-drift/
 │   ├── env-drift.test.js       骨架契约（7 项）
 │   ├── modules.red.test.js     模块层（18 项）
 │   ├── e2e.red.test.js         端到端（7 项）
+│   ├── check.red.test.js       CI 门禁（14 项）
 │   └── fixtures/               .env / workflow.yml / 云 CLI 模拟样本
 ├── PROMPT.md / TECH.md         规格（既有，未改动）
 └── package.json
@@ -107,4 +137,4 @@ env-drift/
 
 ## 下一步
 
-Wave 3：`--check` 模式接入 CI（见 `TECH.md` §10），输出 PR 评论格式。
+`TECH.md` §10 的 M3「来源插件化」仅在确有第 4 类来源需求时启动；当前无该需求，不提前实现。

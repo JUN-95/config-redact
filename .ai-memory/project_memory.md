@@ -6,6 +6,7 @@
 - 用途: 云计算方向自造小工具的项目工作区；由上一轮生成的 11 工具文档包（README.md + _data.js/_generate.js/_verify.js + 11 个工具目录）演化而来
 - 起始状态: 非空、可写、无 git、无版本控制保护 → 任何既有文件默认不覆盖
 - 文档维护纪律: 工具规格改 `tool-ideas/_data.js` 后重生成；具体项目内的 PROMPT.md/TECH.md 是规格源，落地实现不改写它们
+- 版本控制: `git init -b main`，基线提交 `fa55949`（Wave 1/2 完成态）；根 `.gitignore` 忽略 `.ai-memory/*/`（个人日迹 daily.md 不入库），仅 `project_memory.md`/`handoff.md` 入库
 
 ## 首个项目: env-drift（环境变量漂移检测器）
 
@@ -49,11 +50,21 @@
 - `--show-values` 仅在 stderr 告警，敏感键仍由 mask 层强制掩码
 - scan 来源采集失败不静默：errors/timeout 标注为 `failed` / `timeout` 并计入退出码 1
 
+### Decision Record: check 输出契约（DEC-CLI-2 / DEC-RPT-3）
+
+- 日期: 2026-12-01
+- 决策: 独立 `check` 子命令（非 `scan --check`）；默认 markdown PR 评论格式，支持 json/table；与 scan 共享采集层 `executeRun`，输出契约分离
+- 安全: check 拒绝 `--show-values`；markdown/json 剥离 `errors[].message`（云 CLI stderr 可能含密钥）；check 输出剥离 `generatedAt`/`readAt`，保证逐字可重复；markdown 只列非 ok 项并转义 `|`
+- 退出码: 0=无漂移且来源正常；1=有漂移或来源 failed/timeout；2=输入错误
+- 撤销条件: 用户改判为 `scan --check` 形式，或提供正式 PR 评论模板需改版式
+
 ### Project Convention: 门禁断言变更须裁决并披露
 
 - 适用范围: `test/*.red.test.js` 与骨架契约测试
 - 规则: 红灯断言属门禁资产；实现阶段不得为变绿而改断言。确属口径冲突或 Wave 1 过期断言时，须先取得用户裁决或显式披露后变更
 - 本次应用: status 语义冲突经用户裁决后改断言；两条 Wave 1 过期断言（scan NOT_IMPLEMENTED / readEnvFile NOT_IMPLEMENTED）在交付中显式披露后退役
+- 延伸判据（签名冲突）: 骨架签名与冻结测试不符时以测试为准并修正注释（maskValue 单参→三参），禁为适配实现改测试
+- 延伸判据（故障闭环）: 红转绿先实跑定位根因，禁为变绿改门禁断言；32/33 的 consistent 缺 `command` 键通过修 fixture 而非改断言解决
 
 ### 相关文件
 
@@ -65,4 +76,4 @@
 
 ### 状态
 
-Wave 1 + Wave 2 完成：`npm run check` 通过；`node --test` 33/33；真实 CLI 退出码 0/1/2 核对通过；密钥零泄露；云命令失败来源标记 `failed`。下一步 Wave 3（`--check` 接入 CI）。
+Wave 1 + Wave 2 + Wave 3 完成：`npm run check` 通过；`node --test` 47/47；真实 CLI check 退出码 0/1/2 与 `--show-values` 拒绝均核对通过；markdown/json 密钥零泄露且逐字可重复；云命令失败来源标记 `failed`。`TECH.md` M3 来源插件化无真实需求，不提前实现。

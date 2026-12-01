@@ -15,6 +15,7 @@ const HELP = `envdrift v${pkg.version} — 环境变量漂移检测器
 
 命令:
   scan    对比 .env / CI / 云 CLI 三方环境变量，输出漂移报告
+  check   CI 门禁模式：输出 PR 评论 markdown，有漂移时退出码 1
 
 全局选项:
   -h, --help       显示帮助
@@ -49,12 +50,30 @@ const SCAN_HELP = `envdrift scan — 三方环境变量漂移检测
 退出码: 0=无漂移 1=有漂移 2=输入或解析错误
 `;
 
+const CHECK_HELP = `envdrift check — CI 门禁模式（PR 评论格式）
+
+用法:
+  envdrift check --local .env --ci .github/workflows/app.yml --cloud "<只读云CLI命令>" [--format markdown|json|table]
+
+选项:
+  --local <path>      本地 .env 文件路径
+  --ci <path>         CI 配置文件路径
+  --cloud "<cmd>"     用户指定的只读云 CLI 命令
+  --format <fmt>      markdown（默认，PR 评论） | json | table
+  --ignore-case       键名比较忽略大小写
+  -h, --help          显示本帮助
+
+安全: 本模式拒绝 --show-values；输出不含错误原文与时间戳，便于直接贴到 PR。
+退出码: 0=无漂移且来源正常 1=有漂移或来源失败/超时 2=输入或解析错误
+`;
+
 function writeHelp(stream, text) {
   stream.write(text);
 }
 
-function parseScanArgs(rest) {
-  const opts = { format: 'table', ignoreCase: false, showValues: false };
+function parseScanArgs(rest, config = {}) {
+  const formats = config.formats || ['table', 'json'];
+  const opts = { format: config.defaultFormat || 'table', ignoreCase: false, showValues: false };
 
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
@@ -65,7 +84,7 @@ function parseScanArgs(rest) {
       if (value === undefined) throw new Error(`选项 ${arg} 缺少值`);
       i += 1;
       if (arg === '--format') {
-        if (value !== 'table' && value !== 'json') throw new Error(`不支持的 --format: ${value}`);
+        if (!formats.includes(value)) throw new Error(`不支持的 --format: ${value}`);
         opts.format = value;
       } else {
         opts[arg.slice(2)] = value;
@@ -78,6 +97,7 @@ function parseScanArgs(rest) {
       continue;
     }
     if (arg === '--show-values') {
+      if (config.rejectShowValues) throw new Error('--show-values 不允许用于 check：PR 评论不得包含明文');
       opts.showValues = true;
       continue;
     }
@@ -106,24 +126,7 @@ function annotateSource(source, okStatus = 'ok') {
  * @decision DEC-CLI-1 stdout 只放结构化报告；警告、进度、错误一律走 stderr。
  *   --show-values 即使启用也只在 stderr 告警，敏感键由 mask 层强制掩码。
  */
-function runScan(rest) {
-  let parsed;
-  try {
-    parsed = parseScanArgs(rest);
-  } catch (error) {
-    process.stderr.write(`输入错误: ${error.message}\n`);
-    return 2;
-  }
-  if (parsed.help) {
-    writeHelp(process.stdout, SCAN_HELP);
-    return 0;
-  }
-
-  const opts = parsed.opts;
-  if (opts.showValues) {
-    process.stderr.write('警告：--show-values 已启用；疑似密钥仍强制掩码，请确认终端输出不被录制。\n');
-  }
-
+function executeRun(opts, mode) {
   let envSource;
   let ciSource;
   try {
@@ -141,12 +144,60 @@ function runScan(rest) {
 
   const cloudSource = annotateSource(readCloudEnv(opts.cloud, { timeoutMs: 10000 }));
   const report = compareSources([envSource, ciSource, cloudSource], { ignoreCase: opts.ignoreCase });
-  const output = render(report, { format: opts.format, showValues: opts.showValues });
+  const output = render(report, {
+    format: opts.format,
+    showValues: opts.showValues,
+    safeErrors: mode === 'check',
+    deterministic: mode === 'check',
+  });
   process.stdout.write(output.endsWith('\n') ? output : `${output}\n`);
 
   const hasDrift = report.items.some((item) => item.status !== 'ok') ||
     [envSource, ciSource, cloudSource].some((source) => source.status !== 'ok');
   return hasDrift ? 1 : 0;
+}
+
+/**
+ * @decision DEC-CLI-2 check 拒绝 --show-values 且默认 markdown：
+ *   PR 评论不得含明文；与 scan 共享采集层但输出契约分离。
+ */
+function runScan(rest) {
+  let parsed;
+  try {
+    parsed = parseScanArgs(rest);
+  } catch (error) {
+    process.stderr.write(`输入错误: ${error.message}\n`);
+    return 2;
+  }
+  if (parsed.help) {
+    writeHelp(process.stdout, SCAN_HELP);
+    return 0;
+  }
+
+  const opts = parsed.opts;
+  if (opts.showValues) {
+    process.stderr.write('警告：--show-values 已启用；疑似密钥仍强制掩码，请确认终端输出不被录制。\n');
+  }
+  return executeRun(opts, 'scan');
+}
+
+function runCheck(rest) {
+  let parsed;
+  try {
+    parsed = parseScanArgs(rest, {
+      defaultFormat: 'markdown',
+      formats: ['markdown', 'json', 'table'],
+      rejectShowValues: true,
+    });
+  } catch (error) {
+    process.stderr.write(`输入错误: ${error.message}\n`);
+    return 2;
+  }
+  if (parsed.help) {
+    writeHelp(process.stdout, CHECK_HELP);
+    return 0;
+  }
+  return executeRun(parsed.opts, 'check');
 }
 
 /**
@@ -166,16 +217,16 @@ function run(argv) {
   }
 
   const [command, ...rest] = args;
-  if (command !== 'scan') {
+  if (command !== 'scan' && command !== 'check') {
     process.stderr.write(`未知命令: ${command}\n运行 'envdrift --help' 查看可用命令。\n`);
     return 2;
   }
   if (rest.includes('--help') || rest.includes('-h')) {
-    writeHelp(process.stdout, SCAN_HELP);
+    writeHelp(process.stdout, command === 'check' ? CHECK_HELP : SCAN_HELP);
     return 0;
   }
 
-  return runScan(rest);
+  return command === 'check' ? runCheck(rest) : runScan(rest);
 }
 
-module.exports = { run, HELP, SCAN_HELP };
+module.exports = { run, HELP, SCAN_HELP, CHECK_HELP };
