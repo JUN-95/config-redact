@@ -1,32 +1,32 @@
 # 交接检查点
 
-**更新时间**: 2026-12-02 14:10
-**当前目标**: 11 工具实验手册（已提交）
-**当前阶段**: 已完成 · 13 个新文件已产出、验证并提交
-**完成度**: 100% · (4/4 Step)×100%
+**更新时间**: 2026-12-02 14:38
+**当前目标**: config-redact M0（配置脱敏器第 03 项）
+**当前阶段**: Wave 2 完成 · Wave 3 待开始
+**完成度**: 2/4 Wave（50%）
 
 ## 交接（四字段）
 
 - **已完成项（带验证证据）**：
-  - 前置：env-drift（62/62）与 env-fingerprint（M0 7/7，真实 timeout 补测关闭）均已完成并提交；回滚点 `f70ddd3`。
-  - 三项 PLAN-GATE 确认（用户选推荐项）：覆盖全部 11 工具；未实现工具用「痛点复现 + 手工等价命令」；文档落点每工具 LAB.md + 根 LAB-INDEX.md。
-  - 产出 13 个新文件：11 × `*/LAB.md` + `LAB-INDEX.md` + `Plan/6. 工具实验手册_plan.md`；未改任何既有文件。
-  - 规格事实由 3 批只读 Explore 子代理逐条行号提取；关键发现：9 个未实现工具的 CLI 命令名与目标名不一致（redact / planx / iamaudit / agentsbx / costx / portx / cfguni / k8scheck / logline），且 9 份规格均无外部工具版本命令。
-  - 验证：9 个等价脚本逐条实跑全部通过（config-redact 3 命中、plan-explain 2 高危、iam-analyze 6 finding、agent-sandbox 25h 被拒、cost-diff 7.59 USD、port-scan 保护名单/截断、config-unify 1 DIFF、k8s-validate 3 违规 L17、log-timeline 时区归一+坏行单列）；2 个已实现工具真机输出写入 LAB。
-  - 实跑抓到并订正 3 处文档错误：IAM finding 5→6、log epoch 2025→2026、log `b.source`→`b.file`；另记录 Git Bash `printf '\n'`→`/n` 踩坑。
-  - 边界：提交前 `git diff --exit-code` 对 PROMPT/TECH/src/test/README 退出码 0；`git status` 仅 13 个新增文件；严格占位符零命中；`git diff --check` 通过。提交 `4b78274`（14 files changed, 2259 insertions, 23 deletions）后工作区干净。
+  - 前置：11 工具实验手册已提交 `4b78274`，handoff 状态同步已提交 `db2f420`；提交后工作区干净。
+  - 下一项判定：根 `README.md` 清单第 03 项 config-redact，是三个"优先做"里最后一个未实现项目。
+  - 规格读取：`config-redact/PROMPT.md`、`TECH.md` 已逐字读取；范围冻结为 TECH.md §10 的 M0（`.env` + JSON + 键名规则），M1（YAML/TOML/值特征/diff）、M2、M3 不提前实现。
+  - daily.md 已蒸馏为索引（13.3k → 1.9k），历史条目压缩为表格并指向 `project_memory.md` / `Plan/4-6`。
+  - 规划：`Plan/7. config-redact-M0_plan.md` 已写，含五段方案、三池门禁（A10/B13/C2）逐项打勾、规划自审 4 项、方案成形自检、失败分档、Wave 1–4 出口。
+  - 关键差异已裁决：用户 14:20 选「按 TECH.md 分阶段 M0」；PROMPT.md §4.1 的 YAML/TOML/K8s/值特征/标准 unified diff 留待 M1/M2。
+  - 安全裁决：M0 `--dry-run` diff 不得含原值（`--show-original` 仅 scan 可用），已写入冻结断言。
+  - Wave 1 完成：新增 package.json、bin/redact.js、src 六模块骨架、22 条红灯断言；`npm run check` 退出 0；`node --test` 22/22 红灯（全部 NOT_IMPLEMENTED）；PROMPT/TECH/LAB 未改；证据见 `Plan/7` 实测区。
+  - Wave 2 完成：实现 `src/rules.js`（6 条键名关键词，分词完整段匹配防 monkey 误报，M0 无值特征规则、无远程加载入口）与 `src/walk.js`（.env + JSON 解析遍历、path/line/key/value/matchBy、点分与数组路径、BOM/引号、空值与无= 放行+标记、未知扩展名/非法 JSON 拒绝）。`npm run check` 退出 0；`node --test` 8 pass / 14 fail（测试 1–8 转绿，其余 14 条均为未实现模块的 NOT_IMPLEMENTED）；边界抽查全绿；证据见 `Plan/7` Wave 2 实测区。
 - **相关文件**：
-  - `LAB-INDEX.md`（总索引：成熟度矩阵 + 推荐顺序 + 命令速查 + 通用约定）
-  - `env-drift/LAB.md`、`env-fingerprint/LAB.md`（真机可跑实验）
-  - 其余 9 × `*/LAB.md`（痛点复现 + 手工等价，规格命令显式标注不可运行）
-  - `Plan/6. 工具实验手册_plan.md`（方案、三池门禁、需求→步骤映射、实跑证据、CHECKPOINT）
-  - `.ai-memory/20261202/daily.md`（14:02 记录）
+  - `Plan/7. config-redact-M0_plan.md`（方案 + 门禁 + Wave 出口 + 证据区）
+  - `config-redact/{PROMPT.md,TECH.md,LAB.md}`（规格与实验手册，全部只读）
+  - `.ai-memory/20261202/daily.md`（蒸馏索引）
 - **未完成项（下一步 + 入口）**：
-  - 无实现待办；本轮 13 个新文件已提交 `4b78274`，提交后工作区干净，当前回滚点 `4b78274`。
-  - 若用户要继续推进工具本体：优先级清单见根 `README.md`，下一项为 config-redact（03）。
-  - 提醒：`.ai-memory/20261202/daily.md` 已达 11.5k 字符，超过 8k 阈值，建议下次蒸馏旧记录入 `project_memory.md`。
-- **阻塞项（决策点）**：无。`verifier_status` 由 verifier 填写，Agent 不自填。
+  - Wave 3：实现 `src/render.js`（保结构回写 + 固定掩码 + 幂等）+ `src/diff.js`（逐行摘要无原值）+ `src/cli.js`（scan/apply/rules + 退出码 0/1/2 + sanitize），让测试 9–22 转绿。
+  - Wave 4：README + 真实样本全量验证 + SELF-AUDIT。
+  - 当前回滚点 `db2f420`；本轮 Wave 1–2 改动尚未提交 git（用户未要求）。
+- **阻塞项（决策点）**：无；`verifier_status` 由 verifier 填写，Agent 不自填。
 
 ## 目标对齐
 
-用户指令「将这些工具结合小实践或者实验去让我更好的认识和使用他们，并生成详细的步骤文档」已完成：11 工具实验手册 + 总索引，已实现的真机可跑、未实现的痛点复现且诚实标注；未提前实现任何新工具，未改规格与源码。
+用户指令「如果完成了，继续下一个」：按优先级清单启动第 03 项 config-redact，完成 M0 规划与 daily.md 蒸馏，未写任何源码、未改规格与既有实现。待用户确认方案后进入 Wave 1。
