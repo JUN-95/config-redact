@@ -1,38 +1,31 @@
 # 交接检查点
 
-**更新时间**: 2026-12-02 10:31
-**当前目标**: env-drift 项目 M3 来源插件化
-**当前阶段**: 交付完成（M3 收口，路线图全部落地）
-**完成度**: 100% · (1/1)×100%
+**更新时间**: 2026-12-02 11:03
+**当前目标**: env-fingerprint M0（开发环境指纹工具：4 类工具采集 + capture）
+**当前阶段**: 进行中 · Wave 1 已完成，Wave 2（registry + normalize）待开始
+**完成度**: 25% · (1/4 Wave)×100%
 
-## 已完成项（带验证证据）
+## 交接（四字段）
 
-- M3 来源插件化落地：`src/sources/registry.js` 注册表（唯一扩展点、禁重复覆盖）+ `src/sources/json.js` 第 4 类来源 + `compare.js` 动态类型 + `report.js` 动态列 + CLI `--source <type>=<input>`（DEC-M3-1~7）
-- 裁决已落实：仅内置可插拔（不加载外部代码）、保持 cloud 基准（DEC-CMP-2 不变，插件值不参与 value-diff）
-- 全量验证：`npm run check` 通过；`node --test` **62/62**（既有 46 项零改动 + 新增 16 项）
-- 真实 CLI：4 来源 table/markdown 动态列正确；默认三方表头与 presence 三键逐字不变；退出码 consistent 无插件=0 / 有插件=1（预期）/ 缺参=2 / 未知类型=2
-- 安全：secret + `--show-values` 零泄露；markdown 幂等逐字一致；重复 `--source` 生效
-- 文档与规划：`Plan/4. M3来源插件化_plan.md` 已完成并归档证据；README 更新至 M3 + 62/62；TECH.md §10 M3 状态更新为已实现（用户裁决解除前置条件，显式披露）
-- 测试笔误修正披露：plugins.red.test.js 一条断言在红阶段按 cloud 基准口径修正（标题 extra / 断言 ok → missing），非为适配实现改门禁
-
-## 相关文件
-
-- `env-drift/src/sources/registry.js`、`env-drift/src/sources/json.js`
-- `env-drift/src/{cli.js,compare.js,report.js}`（M3 改造）
-- `env-drift/test/plugins.red.test.js`（16 项）+ `test/fixtures/{vars,invalid,secret-vars}.json`
-- `env-drift/{README.md,TECH.md,package.json}`
-- `Plan/4. M3来源插件化_plan.md`、`.ai-memory/20261202/daily.md`、`.ai-memory/project_memory.md`（DEC-M3-1~7）
-
-## 未完成项（下一步）
-
-- 无。TECH.md §10 全部阶段（M0~M3）落地
-- 未代为提交 git：本轮改动待用户审阅；回滚点 `989caa8`（M3 前）
-- 若未来需第 5 类来源：在 registry.js 注册一处即可；若要加载外部插件须重做安全闸门并另立任务
-
-## 阻塞项
-
-- 无
+- **已完成项（带验证证据）**：
+  - PLAN-GATE 已由用户确认；`Plan/5. env-fingerprint-M0_plan.md` 状态改为「进行中」。
+  - Wave 1 新增 `package.json`、`bin/envfp.js`、`src/{registry,normalize,collect,cli}.js` 骨架、`test/env-fingerprint.red.test.js` 与 2 个 fixture。
+  - `[GATE-1]` `npm run check` 退出码 0（5 个 JS 文件语法通过）。
+  - `[RED-1]` `node --test` 退出码 1：`# tests 7 / # pass 0 / # fail 7`；失败为 `TOOLS=[]` 与 6 条 `[NOT_IMPLEMENTED]`，符合冻结红灯预期。
+  - `[RED-2]` `git status --short` 显示仅新增本 Wave 文件、`M handoff.md`；PROMPT.md / TECH.md 未改。
+- **相关文件**：
+  - `Plan/5. env-fingerprint-M0_plan.md`（状态：进行中；Wave 1 证据已归档）
+  - `env-fingerprint/test/env-fingerprint.red.test.js`（7 条冻结红灯断言，Wave 2/3 不得为变绿而改）
+  - `env-fingerprint/src/{registry,normalize,collect,cli}.js`（当前为 `[NOT_IMPLEMENTED]` 骨架）
+  - `env-fingerprint/{package.json,bin/envfp.js}`（脚本与入口已就位）
+  - `.ai-memory/20261202/daily.md`（session-id: 20261202-1058）
+- **未完成项（下一步 + 入口）**：
+  - Wave 2：实现 `src/registry.js` 的 4 项注册表（Windows `.cmd`/PATHEXT 适配）与 `src/normalize.js` 的 `normalizePath` / `normalizeVersion`；出口为测试 1–3 转绿。
+  - Wave 3：实现 `src/collect.js` + `src/cli.js`；出口为测试 4–7 转绿并经真实 CLI 验证。
+  - Wave 4：补 `README.md`、全量验证与 SELF-AUDIT。
+  - M1（diff / json / 匿名化）、M2、M3 不在本轮。
+- **阻塞项（决策点）**：无。回滚点 `ba6cfea`；若 Wave 2/3 出现门禁断言冲突，须披露并请用户裁决，不得直接改测试。
 
 ## 目标对齐
 
-用户指令「TECH.md M3 来源插件化现在先实现」已完成：registry 扩展点、第 4 类 json 来源、`--source` 参数、动态 presence/渲染列均落地，62/62 全绿且有真实 CLI 证据。
+用户确认「按 Plan/5 开始 Wave 1」后，已按红灯先行完成 Wave 1，未提前实现 Wave 2/3，未扩大到 M1/M2/M3，PROMPT.md / TECH.md 逐字节未改。
