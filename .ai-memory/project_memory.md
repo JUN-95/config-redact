@@ -87,3 +87,29 @@
 ### 状态
 
 Wave 1 + Wave 2 + Wave 3 + M3 完成：`npm run check` 通过；`node --test` **62/62**（历史记录中的 47/47 为 Wave 3 时期口径，精确基数为 46 + 新增 16）；真实 CLI check 退出码 0/1/2、`--show-values` 拒绝、多来源动态列、密钥零泄露与逐字可重复均核对通过；云命令失败来源标记 `failed`。M3 来源插件化已按用户 2026-12-02 指令实现（registry + json + --source），TECH.md §10 状态已更新。
+
+## 第二个项目: env-fingerprint（开发环境指纹工具）
+
+### 项目启动信息
+
+- 项目类型: Node.js 18+ / CommonJS / 零新增依赖 / `node --test` 的本地 CLI
+- 业务目标: 一条 `capture --out <file>` 采集 node/npm/git/docker 版本与路径、OS/arch/PATH 顺序，输出本地 JSON 快照
+- 范围裁决: 仅 TECH.md §10 的 M0；M1（diff/json/匿名化）、M2、M3 不提前实现
+- 终极功能: Fresh 路径采集退出码 0；缺 `--out`/文件已存在/写失败退出码 2；快照中搜不到任何环境变量值
+- 默认循环轮次 3 / 安全最大 6 / 每轮最大改动点 3；规格文件 PROMPT.md/TECH.md 只读
+
+### 架构决策
+
+- 模块边界: registry（工具与命令元数据）→ collect（where/which 解析 + execFile 探测）→ cli（参数/快照/退出码）；normalize 为纯函数，bin 仅分派
+- Windows 适配: npm 以 `npm.cmd` + `shell: true` 执行；node/git/docker 直接执行；候选执行名由 registry.resolveNames 给出，不含硬编码本机绝对路径
+- status 语义: `ok` / `missing`（ENOENT 或 where/which 未命中）/ `timeout`（>3000ms 或 killed）/ `error`（其他）；单工具失败只落 status，不中断采集
+- 安全契约: 只把 PATH 作为白名单字段写入快照；不序列化其他环境变量；`--out` 必填且 `existsSync` + `flag:'wx'` 拒绝覆盖；不上传、不自动修复
+
+### Decision Record: 冻结门禁不改（延续 DEC-GATE）
+
+- 7 条红灯断言在 Wave 1 冻结，Wave 2/3 只实现不修改；`git diff --exit-code` 退出码 0 作为受保护文件未改的可核验断言
+- 真实 timeout 未在本机构造挂起命令，由冻结测试 4 的注入 runner 覆盖；作为 M0 已知验证边界写入 README/Plan
+
+### 状态
+
+M0 已完成（4/4 Wave，100%）：`npm run check` 两次通过；`node --test` 7/7；真实 CLI 采集/脱敏/拒绝覆盖/空 PATH/错误分支均通过；README 与 SELF-AUDIT 归档于 `Plan/5. env-fingerprint-M0_plan.md`。阶段提交 `aab6c21` → `88ce7d3` → `71e983c`；最终 README/Plan/handoff 改动待用户提交。
