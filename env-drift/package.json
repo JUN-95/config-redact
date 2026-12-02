@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check bin/envdrift.js && node --check src/cli.js && node --check src/compare.js && node --check src/mask.js && node --check src/report.js && node --check src/sources/env-file.js && node --check src/sources/ci.js && node --check src/sources/cloud.js",
+    "check": "node --check bin/envdrift.js && node --check src/cli.js && node --check src/compare.js && node --check src/mask.js && node --check src/report.js && node --check src/sources/env-file.js && node --check src/sources/ci.js && node --check src/sources/cloud.js && node --check src/sources/json.js && node --check src/sources/registry.js",
     "help": "node bin/envdrift.js --help"
   },
   "engines": {

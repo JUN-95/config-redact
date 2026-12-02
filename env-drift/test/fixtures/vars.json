@@ -1,0 +1,4 @@
+{
+  "FROM_JSON": "json-value",
+  "SHARED": "x"
+}

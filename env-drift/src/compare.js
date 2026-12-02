@@ -2,7 +2,9 @@
 
 const { hashValue } = require('./mask');
 
-const TYPES = ['env', 'ci', 'cloud'];
+// 内置三类型排前，保证默认三方的 presence 键顺序与门禁 deepEqual 一致；
+// 插件来源类型按出现顺序追加。
+const BUILTIN_TYPES = ['env', 'ci', 'cloud'];
 
 /**
  * 三方键名集合比对，生成 DriftReport。
@@ -22,6 +24,17 @@ function compareSources(sources, options = {}) {
   const list = Array.isArray(sources) ? sources : [];
   const ignoreCase = !!options.ignoreCase;
   const norm = (key) => (ignoreCase ? String(key).toLowerCase() : String(key));
+
+  // @decision DEC-M3-3 类型集合按传入来源动态推导：内置三类型排前 + 插件类型按出现顺序追加。
+  //   默认三方时 TYPES 仍为 ['env','ci','cloud']，presence 键顺序与门禁 deepEqual 一致。
+  const seenTypes = new Set();
+  for (const source of list) {
+    if (source && typeof source.type === 'string' && source.type) seenTypes.add(source.type);
+  }
+  const TYPES = [
+    ...BUILTIN_TYPES.filter((t) => seenTypes.has(t)),
+    ...[...seenTypes].filter((t) => !BUILTIN_TYPES.includes(t)),
+  ];
 
   const byType = {};
   for (const source of list) {

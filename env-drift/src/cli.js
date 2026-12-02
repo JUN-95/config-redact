@@ -5,6 +5,7 @@ const pkg = require(path.join(__dirname, '..', 'package.json'));
 const { readEnvFile } = require('./sources/env-file');
 const { readCiFile } = require('./sources/ci');
 const { readCloudEnv } = require('./sources/cloud');
+const registry = require('./sources/registry');
 const { compareSources } = require('./compare');
 const { render } = require('./report');
 
@@ -42,11 +43,14 @@ const SCAN_HELP = `envdrift scan — 三方环境变量漂移检测
   --local <path>      本地 .env 文件路径
   --ci <path>         CI 配置文件路径
   --cloud "<cmd>"     用户指定的只读云 CLI 命令（工具不拼装写操作）
+  --source <type>=<input>  追加来源，可重复（内置: env/ci/cloud/json）
   --format <fmt>      输出格式: table（默认） | json
   --ignore-case       键名比较忽略大小写
   --show-values       输出明文（敏感键仍强制掩码，警告写 stderr）
   -h, --help          显示本帮助
 
+来源插件化(M3): 新增来源只需在 src/sources/registry.js 注册一处；
+  当前内置 json 来源用法: --source json=config.json（仅扁平对象）
 退出码: 0=无漂移 1=有漂移 2=输入或解析错误
 `;
 
@@ -59,6 +63,7 @@ const CHECK_HELP = `envdrift check — CI 门禁模式（PR 评论格式）
   --local <path>      本地 .env 文件路径
   --ci <path>         CI 配置文件路径
   --cloud "<cmd>"     用户指定的只读云 CLI 命令
+  --source <type>=<input>  追加来源，可重复（内置: env/ci/cloud/json）
   --format <fmt>      markdown（默认，PR 评论） | json | table
   --ignore-case       键名比较忽略大小写
   -h, --help          显示本帮助
@@ -73,19 +78,30 @@ function writeHelp(stream, text) {
 
 function parseScanArgs(rest, config = {}) {
   const formats = config.formats || ['table', 'json'];
-  const opts = { format: config.defaultFormat || 'table', ignoreCase: false, showValues: false };
+  const opts = { format: config.defaultFormat || 'table', ignoreCase: false, showValues: false, sources: [] };
 
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === '--help' || arg === '-h') return { help: true, opts };
 
-    if (arg === '--local' || arg === '--ci' || arg === '--cloud' || arg === '--format') {
+    if (arg === '--local' || arg === '--ci' || arg === '--cloud' || arg === '--format' || arg === '--source') {
       const value = rest[i + 1];
       if (value === undefined) throw new Error(`选项 ${arg} 缺少值`);
       i += 1;
       if (arg === '--format') {
         if (!formats.includes(value)) throw new Error(`不支持的 --format: ${value}`);
         opts.format = value;
+      } else if (arg === '--source') {
+        // @decision DEC-M3-6 --source 形如 <type>=<input>，按首个 = 切分；
+        //   类型在解析阶段校验，未知类型退出码 2 且列出可用类型。
+        const eq = value.indexOf('=');
+        if (eq <= 0) throw new Error(`--source 格式应为 <type>=<input>: ${value}`);
+        const type = value.slice(0, eq);
+        const input = value.slice(eq + 1);
+        if (!registry.getSource(type)) {
+          throw new Error(`未知来源类型: ${type}；可用类型: ${registry.listSources().join(', ')}`);
+        }
+        opts.sources.push({ type, input });
       } else {
         opts[arg.slice(2)] = value;
       }
@@ -143,7 +159,22 @@ function executeRun(opts, mode) {
   }
 
   const cloudSource = annotateSource(readCloudEnv(opts.cloud, { timeoutMs: 10000 }));
-  const report = compareSources([envSource, ciSource, cloudSource], { ignoreCase: opts.ignoreCase });
+
+  // @decision DEC-M3-7 插件来源经统一 registry 读取与 annotateSource 标注：
+  //   读取失败按输入错误档位退出码 2（与内置来源一致），采集失败(带 errors/timeout)走报告标注。
+  const pluginSources = [];
+  for (const entry of opts.sources || []) {
+    try {
+      const source = annotateSource(registry.readSource(entry.type, entry.input, { ignoreCase: opts.ignoreCase }));
+      pluginSources.push(source);
+    } catch (error) {
+      process.stderr.write(`读取插件来源 ${entry.type} 失败: ${error.message}\n`);
+      return 2;
+    }
+  }
+
+  const allSources = [envSource, ciSource, cloudSource, ...pluginSources];
+  const report = compareSources(allSources, { ignoreCase: opts.ignoreCase });
   const output = render(report, {
     format: opts.format,
     showValues: opts.showValues,
@@ -153,7 +184,7 @@ function executeRun(opts, mode) {
   process.stdout.write(output.endsWith('\n') ? output : `${output}\n`);
 
   const hasDrift = report.items.some((item) => item.status !== 'ok') ||
-    [envSource, ciSource, cloudSource].some((source) => source.status !== 'ok');
+    allSources.some((source) => source.status !== 'ok');
   return hasDrift ? 1 : 0;
 }
 

@@ -58,6 +58,16 @@
 - 退出码: 0=无漂移且来源正常；1=有漂移或来源 failed/timeout；2=输入错误
 - 撤销条件: 用户改判为 `scan --check` 形式，或提供正式 PR 评论模板需改版式
 
+### Decision Record: M3 来源插件化（DEC-M3-1 ~ DEC-M3-7）
+
+- 日期: 2026-12-02
+- 触发: 用户指令实现 M3，解除 TECH.md §10「仅在确有第 4 类来源需求时才做」前置条件
+- 范围裁决（用户确认）: 仅内置可插拔——新增来源只在 `src/sources/registry.js` 注册一处，不改 compare/cli 分支；不加载外部代码，零新增安全面
+- 基准裁决（用户确认）: 保持 cloud 基准（DEC-CMP-2 不变）；插件来源只扩展 presence 位图与键名并集，不改 status 判定，插件值不参与 value-diff
+- 关键决策: DEC-M3-2 禁止重复注册静默覆盖；DEC-M3-3 compare 动态类型且内置三类型排前保证默认 presence 三键；DEC-M3-4 渲染默认逐字不变、插件列动态追加；DEC-M3-5 json 来源仅扁平对象、不存在抛 ENOENT；DEC-M3-6 `--source <type>=<input>` 按首个 = 切分、解析阶段校验类型；DEC-M3-7 插件来源经 registry 统一读取与标注
+- 撤销条件: 用户改判为加载外部插件（需重做安全闸门）或改判插件来源可当 status 基准
+- 验证: 62/62 测试；真实 CLI 多来源动态列、密钥零泄露、默认输出逐字不变（详见 Plan/4）
+
 ### Project Convention: 门禁断言变更须裁决并披露
 
 - 适用范围: `test/*.red.test.js` 与骨架契约测试
@@ -76,4 +86,4 @@
 
 ### 状态
 
-Wave 1 + Wave 2 + Wave 3 完成：`npm run check` 通过；`node --test` 47/47；真实 CLI check 退出码 0/1/2 与 `--show-values` 拒绝均核对通过；markdown/json 密钥零泄露且逐字可重复；云命令失败来源标记 `failed`。`TECH.md` M3 来源插件化无真实需求，不提前实现。
+Wave 1 + Wave 2 + Wave 3 + M3 完成：`npm run check` 通过；`node --test` **62/62**（历史记录中的 47/47 为 Wave 3 时期口径，精确基数为 46 + 新增 16）；真实 CLI check 退出码 0/1/2、`--show-values` 拒绝、多来源动态列、密钥零泄露与逐字可重复均核对通过；云命令失败来源标记 `failed`。M3 来源插件化已按用户 2026-12-02 指令实现（registry + json + --source），TECH.md §10 状态已更新。

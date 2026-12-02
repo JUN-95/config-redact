@@ -1,7 +1,7 @@
 # envdrift — 环境变量漂移检测器
 
-> 项目状态：**Wave 3 完成**。`scan` 与 CI 门禁 `check` 均可用，全量测试 **47/47** 通过。
-> 规格来源：`PROMPT.md`（任务书）/ `TECH.md`（技术设计），两者均未改动。
+> 项目状态：**Wave 3 + M3 来源插件化完成**。`scan`、CI 门禁 `check` 与插件来源均可用，全量测试 **62/62** 通过。
+> 规格来源：`PROMPT.md`（任务书）/ `TECH.md`（技术设计）；M3 状态在 `TECH.md` §10 标记为已实现（用户 2026-12-02 裁决解除前置条件）。
 
 ## 一句话目标
 
@@ -31,7 +31,12 @@ node bin/envdrift.js check \
   --cloud "<只读云CLI命令>" \
   --format markdown        # 或 json / table
 
-npm test                   # 47/47
+# 追加插件来源（M3，可重复；当前内置 json）
+node bin/envdrift.js scan \
+  --local .env --ci .github/workflows/app.yml --cloud "<只读云CLI命令>" \
+  --source json=config.json --format json
+
+npm test                   # 62/62
 npm run check              # 全文件语法检查
 ```
 
@@ -39,7 +44,7 @@ npm run check              # 全文件语法检查
 | --- | --- |
 | 0 | 三方一致，无漂移 |
 | 1 | 存在漂移，或某个来源采集失败/超时 |
-| 2 | 输入或环境错误（缺参数、文件不存在、YAML 错误） |
+| 2 | 输入或环境错误（缺参数、文件不存在、YAML 错误、未知来源类型） |
 
 `check` 的退出码 1 还包含来源采集失败或超时，可直接用作 CI 步骤的失败条件。
 
@@ -71,9 +76,24 @@ npm run check              # 全文件语法检查
 | cloud 有，但 env / ci 都没有 | `missing` |
 | 其余（含 cloud+ci 且无值冲突） | `ok` |
 
-CI 只提供键名不提供值，因此 `with` / `env` 声明的变量名可以被追踪，但无法比对值。
+CI 只提供键名不提供值，因此 `with` / `env` 声明的变量名可以被追踪，但无法比对值。插件来源只扩展 presence 位图与键名并集，**不改变 status 基准判定**；插件值不参与 value-diff。
 
-## 已完成（Wave 1 + Wave 2 + Wave 3）
+## 来源插件化（M3）
+
+- 扩展点唯一：新增来源只需在 `src/sources/registry.js` 注册一处（`registerSource(type, { read })`），不改 `compare.js` / `cli.js` 分支。
+- 范围：**仅内置可插拔**——不加载外部代码，零新增安全面；禁止重复注册静默覆盖。
+- CLI 用 `--source <type>=<input>` 追加来源，可重复；未知类型退出码 2 并列出可用类型。
+- 当前内置来源：`env`、`ci`、`cloud`、`json`。
+- `json` 来源：读扁平 JSON 对象（PaaS 常见 env 导出格式），嵌套值记入 errors 并跳过；文件不存在抛错，非法 JSON 显式报错。
+- 默认三方扫描的输出（表头、presence 三键）逐字不变；仅当存在插件来源时，table / markdown 动态追加列。
+
+新增来源示例（在 registry.js 加一处）：
+```js
+registerSource('vault', { type: 'vault', read: (input, options) => readVault(input, options) });
+// CLI: --source vault=<input>
+```
+
+## 已完成（Wave 1 + Wave 2 + Wave 3 + M3）
 
 1. `.env` 解析：注释/空行/BOM/trim、空值保留、非法键行号汇总、10k 值不截断
 2. CI 变量名抽取：零依赖缩进解析 `env` / `with`，方括号语法闸门，不读取密钥值
@@ -82,7 +102,8 @@ CI 只提供键名不提供值，因此 `with` / `env` 声明的变量名可以�
 5. 三方比对：并集排序、presence 位图、cloud 基准 status、`--ignore-case`
 6. 报告渲染：table / json；`sources` 剥离 `values`，结构上杜绝明文外泄
 7. `cli.scan`：参数校验、三来源采集、来源 status 标注、stdout/stderr 分流、退出码 0/1/2
-8. Wave 3：`cli.check` CI 门禁、PR 评论 markdown、错误原文剥离与确定性输出（47/47 测试）
+8. Wave 3：`cli.check` CI 门禁、PR 评论 markdown、错误原文剥离与确定性输出
+9. M3：来源注册表（registry）、第 4 类 json 来源、`--source` 参数、动态 presence/渲染列（62/62 测试）
 
 ## 核心功能范围（MVP）
 
@@ -106,19 +127,23 @@ env-drift/
 ├── src/
 │   ├── cli.js                  参数分派 + scan / check 实现
 │   ├── sources/
+│   │   ├── registry.js         来源注册表（M3 唯一扩展点）
 │   │   ├── env-file.js         .env 解析
 │   │   ├── ci.js               CI 变量名抽取
-│   │   └── cloud.js            云 CLI 采集
-│   ├── compare.js              三方比对（cloud 基准）
+│   │   ├── cloud.js            云 CLI 采集
+│   │   └── json.js             JSON 扁平 env 来源（M3 验证样本）
+│   ├── compare.js              多来源比对（cloud 基准，动态 presence）
 │   ├── mask.js                 哈希与敏感字段
-│   └── report.js               table / json 渲染 + 来源脱敏
+│   └── report.js               table / json / markdown 渲染 + 来源脱敏
 ├── test/
 │   ├── env-drift.test.js       骨架契约（7 项）
 │   ├── modules.red.test.js     模块层（18 项）
 │   ├── e2e.red.test.js         端到端（7 项）
 │   ├── check.red.test.js       CI 门禁（14 项）
-│   └── fixtures/               .env / workflow.yml / 云 CLI 模拟样本
-├── PROMPT.md / TECH.md         规格（既有，未改动）
+│   ├── plugins.red.test.js     插件化（16 项）
+│   └── fixtures/               .env / workflow.yml / 云 CLI / JSON 样本
+├── PROMPT.md                   规格（未改动）
+├── TECH.md                     规格（M3 状态更新为已实现）
 └── package.json
 ```
 
@@ -137,4 +162,4 @@ env-drift/
 
 ## 下一步
 
-`TECH.md` §10 的 M3「来源插件化」仅在确有第 4 类来源需求时启动；当前无该需求，不提前实现。
+无强制待办。M3 已完成，`TECH.md` §10 全部阶段落地。若未来需要第 5 类来源，按「来源插件化」章节在 registry.js 注册一处即可。
