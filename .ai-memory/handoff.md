@@ -1,8 +1,8 @@
 # 交接检查点
 
-**更新时间**: 2026-12-02 14:02
-**当前目标**: 11 工具实验手册（每个工具 LAB.md + 根目录 LAB-INDEX.md）
-**当前阶段**: 已完成 · 13 个新文件全部产出并验证
+**更新时间**: 2026-12-02 14:10
+**当前目标**: 11 工具实验手册（已提交）
+**当前阶段**: 已完成 · 13 个新文件已产出、验证并提交
 **完成度**: 100% · (4/4 Step)×100%
 
 ## 交接（四字段）
@@ -14,7 +14,7 @@
   - 规格事实由 3 批只读 Explore 子代理逐条行号提取；关键发现：9 个未实现工具的 CLI 命令名与目标名不一致（redact / planx / iamaudit / agentsbx / costx / portx / cfguni / k8scheck / logline），且 9 份规格均无外部工具版本命令。
   - 验证：9 个等价脚本逐条实跑全部通过（config-redact 3 命中、plan-explain 2 高危、iam-analyze 6 finding、agent-sandbox 25h 被拒、cost-diff 7.59 USD、port-scan 保护名单/截断、config-unify 1 DIFF、k8s-validate 3 违规 L17、log-timeline 时区归一+坏行单列）；2 个已实现工具真机输出写入 LAB。
   - 实跑抓到并订正 3 处文档错误：IAM finding 5→6、log epoch 2025→2026、log `b.source`→`b.file`；另记录 Git Bash `printf '\n'`→`/n` 踩坑。
-  - 边界：`git diff --exit-code` 对 PROMPT/TECH/src/test/README 退出码 0；`git status` 仅 13 个新增文件；严格占位符零命中；`git diff --check` 通过。
+  - 边界：提交前 `git diff --exit-code` 对 PROMPT/TECH/src/test/README 退出码 0；`git status` 仅 13 个新增文件；严格占位符零命中；`git diff --check` 通过。提交 `4b78274`（14 files changed, 2259 insertions, 23 deletions）后工作区干净。
 - **相关文件**：
   - `LAB-INDEX.md`（总索引：成熟度矩阵 + 推荐顺序 + 命令速查 + 通用约定）
   - `env-drift/LAB.md`、`env-fingerprint/LAB.md`（真机可跑实验）
@@ -22,9 +22,9 @@
   - `Plan/6. 工具实验手册_plan.md`（方案、三池门禁、需求→步骤映射、实跑证据、CHECKPOINT）
   - `.ai-memory/20261202/daily.md`（14:02 记录）
 - **未完成项（下一步 + 入口）**：
-  - 无实现待办；本轮 13 个新文件尚未提交 git（用户未要求），回滚点 `f70ddd3`。
+  - 无实现待办；本轮 13 个新文件已提交 `4b78274`，提交后工作区干净，当前回滚点 `4b78274`。
   - 若用户要继续推进工具本体：优先级清单见根 `README.md`，下一项为 config-redact（03）。
-  - 若用户要提交：以 `f70ddd3` 为基线，13 个新增文件一次性提交。
+  - 提醒：`.ai-memory/20261202/daily.md` 已达 11.5k 字符，超过 8k 阈值，建议下次蒸馏旧记录入 `project_memory.md`。
 - **阻塞项（决策点）**：无。`verifier_status` 由 verifier 填写，Agent 不自填。
 
 ## 目标对齐
