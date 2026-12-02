@@ -108,7 +108,7 @@ Wave 1 + Wave 2 + Wave 3 + M3 完成：`npm run check` 通过；`node --test` **
 ### Decision Record: 冻结门禁不改（延续 DEC-GATE）
 
 - 7 条红灯断言在 Wave 1 冻结，Wave 2/3 只实现不修改；`git diff --exit-code` 退出码 0 作为受保护文件未改的可核验断言
-- 真实 timeout 未在本机构造挂起命令，由冻结测试 4 的注入 runner 覆盖；作为 M0 已知验证边界写入 README/Plan
+- 真实 timeout 已补测：真实 node 挂起子进程在 700ms/300ms 短阈值下 `status=timeout`，同一命令 3000ms 阈值下 `status=ok`；超时后子进程 PID 存活检查为 false，无孤儿残留；README/Plan 已同步，原验证边界关闭
 
 ### 状态
 
