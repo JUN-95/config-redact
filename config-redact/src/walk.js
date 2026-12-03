@@ -97,14 +97,34 @@ function walkJson(text, options) {
       const childPath = currentPath ? `${currentPath}.${key}` : key;
       const value = node[key];
       const match = rules.matchKey(key, { rules: options.rules });
-      if (match.matched) {
-        findings.push({
-          path: childPath,
-          line: findLineForKey(text, key),
-          key,
-          value: value !== null && typeof value === 'object' ? undefined : value,
-          matchBy: match.matchBy
+      const line = findLineForKey(text, key);
+
+      // 敏感键命中且值为数组时，逐元素记录；对象元素交给 visit 按自身键名判断。
+      function collectArrayElements(array, basePath, label) {
+        array.forEach((item, index) => {
+          const itemPath = `${basePath}[${index}]`;
+          const itemLabel = `${label}[${index}]`;
+          if (Array.isArray(item)) {
+            collectArrayElements(item, itemPath, itemLabel);
+            return;
+          }
+          if (item !== null && typeof item === 'object') return;
+          findings.push({ path: itemPath, line, key: itemLabel, value: item, matchBy: match.matchBy });
         });
+      }
+
+      if (match.matched) {
+        if (Array.isArray(value)) {
+          collectArrayElements(value, childPath, key);
+        } else {
+          findings.push({
+            path: childPath,
+            line,
+            key,
+            value: value !== null && typeof value === 'object' ? undefined : value,
+            matchBy: match.matchBy
+          });
+        }
       }
       visit(value, childPath);
     }

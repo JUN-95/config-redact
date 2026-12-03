@@ -35,9 +35,13 @@ function redactEnv(text, options) {
     const core = rest.slice(0, rest.length - trailingWs.length);
 
     const quote = core[0];
-    if (core.length >= 2 && (quote === '"' || quote === "'") && core[core.length - 1] === quote) {
-      return prefix + quote + MASK + quote + trailingWs;
-    }
+    const quoted = core.length >= 2 && (quote === '"' || quote === "'") && core[core.length - 1] === quote;
+    const value = quoted ? core.slice(1, -1) : core;
+
+    // 与 walk 的放行+标记档位一致：空值行保持原样，只由 scan 记 warning。
+    if (value.trim() === '') return line;
+
+    if (quoted) return prefix + quote + MASK + quote + trailingWs;
     return prefix + MASK + trailingWs;
   });
 
@@ -52,6 +56,15 @@ function redactJson(text, options) {
     throw new Error(`JSON 解析失败（parse）：${error.message}`);
   }
 
+  // 敏感键命中且值为数组时，递归遮盖每个非对象元素；对象元素仍按自身键名判断。
+  function maskArray(array) {
+    return array.map((item) => {
+      if (Array.isArray(item)) return maskArray(item);
+      if (item !== null && typeof item === 'object') return visit(item);
+      return MASK;
+    });
+  }
+
   function visit(node) {
     if (Array.isArray(node)) return node.map(visit);
     if (node === null || typeof node !== 'object') return node;
@@ -60,8 +73,14 @@ function redactJson(text, options) {
     for (const key of Object.keys(node)) {
       const value = node[key];
       const match = rules.matchKey(key, { rules: options.rules });
-      if (match.matched && value !== null && typeof value !== 'object') {
-        out[key] = MASK;
+      if (match.matched) {
+        if (Array.isArray(value)) {
+          out[key] = maskArray(value);
+        } else if (value !== null && typeof value === 'object') {
+          out[key] = visit(value);
+        } else {
+          out[key] = MASK;
+        }
       } else if (value !== null && typeof value === 'object') {
         out[key] = visit(value);
       } else {
