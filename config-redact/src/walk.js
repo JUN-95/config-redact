@@ -350,4 +350,10 @@ function readAndWalk(filePath, options = {}) {
   throw new Error(`未知格式 ${format}`);
 }
 
-module.exports = { readAndWalk, detectFormat };
+// M2 Wave 1 骨架：K8s Secret 语义识别在 Wave 2 实现。
+// 既有 readAndWalk / detectFormat 行为不变，M1 回归网继续有效。
+function detectK8sSecret() {
+  throw new Error('[NOT_IMPLEMENTED] walk.detectK8sSecret');
+}
+
+module.exports = { readAndWalk, detectFormat, detectK8sSecret };
