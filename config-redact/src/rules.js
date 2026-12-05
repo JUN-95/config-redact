@@ -33,6 +33,15 @@ function tokenizeKey(key) {
     .map((token) => token.toLowerCase());
 }
 
+// M1 Wave 1 骨架：值规则将在 Wave 2 实现。
+// listRules() 保持 M0 语义（只返回键名规则），冻结测试不改。
+function notImplemented(name) {
+  throw new Error(`[NOT_IMPLEMENTED] ${name}`);
+}
+
+function listAllRules() { notImplemented('rules.listAllRules'); }
+function matchValue() { notImplemented('rules.matchValue'); }
+
 function matchKey(key, options = {}) {
   const rules = Array.isArray(options.rules) ? options.rules : listRules();
   const tokens = tokenizeKey(key);
@@ -54,4 +63,4 @@ function matchKey(key, options = {}) {
   };
 }
 
-module.exports = { listRules, matchKey };
+module.exports = { listRules, matchKey, listAllRules, matchValue };

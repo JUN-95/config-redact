@@ -4,14 +4,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const rules = require('./rules');
 
-const SUPPORTED_FORMATS = '.env, .json';
+const SUPPORTED_FORMATS = '.env, .json, .yaml, .yml, .toml';
 
 function detectFormat(filePath) {
   const ext = path.extname(String(filePath || '')).toLowerCase();
   if (ext === '.env') return 'env';
   if (ext === '.json') return 'json';
-  throw new Error(`不支持的扩展名 "${ext || '(无)'}"，M0 仅支持 ${SUPPORTED_FORMATS}`);
+  if (ext === '.yaml' || ext === '.yml') return 'yaml';
+  if (ext === '.toml') return 'toml';
+  throw new Error(`不支持的扩展名 "${ext || '(无)'}"，M0/M1 支持 ${SUPPORTED_FORMATS}`);
 }
+
+// M1 Wave 1 骨架：YAML/TOML 结构遍历在 Wave 3 实现。
+function notImplemented(name) {
+  throw new Error(`[NOT_IMPLEMENTED] ${name}`);
+}
+
+function walkYaml() { notImplemented('walk.readAndWalk.yaml'); }
+function walkToml() { notImplemented('walk.readAndWalk.toml'); }
 
 function stripQuotes(value) {
   const v = String(value).trim();
@@ -138,7 +148,11 @@ function readAndWalk(filePath, options = {}) {
   const format = detectFormat(filePath);
   const resolved = path.resolve(String(filePath));
   const text = fs.readFileSync(resolved, 'utf8');
-  return format === 'env' ? walkEnv(text, options) : walkJson(text, options);
+  if (format === 'env') return walkEnv(text, options);
+  if (format === 'json') return walkJson(text, options);
+  if (format === 'yaml') return walkYaml(text, options);
+  if (format === 'toml') return walkToml(text, options);
+  throw new Error(`未知格式 ${format}`);
 }
 
 module.exports = { readAndWalk, detectFormat };
