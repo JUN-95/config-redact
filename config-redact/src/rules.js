@@ -33,14 +33,91 @@ function tokenizeKey(key) {
     .map((token) => token.toLowerCase());
 }
 
-// M1 Wave 1 骨架：值规则将在 Wave 2 实现。
-// listRules() 保持 M0 语义（只返回键名规则），冻结测试不改。
-function notImplemented(name) {
-  throw new Error(`[NOT_IMPLEMENTED] ${name}`);
+// M1 值特征规则。与键名规则并列，但 listRules() 保持 M0 键名-only 语义。
+// matcher 为内部实现，不随 listAllRules() 暴露；span 用于 URI 口令等片段遮盖。
+const VALUE_RULES = [
+  {
+    type: 'value',
+    pattern: 'AKIA',
+    flags: 'i',
+    severity: 'high',
+    note: 'AWS Access Key ID（AKIA + 16 位大写字母数字）',
+    matcher: /\bAKIA[0-9A-Z]{16}\b/
+  },
+  {
+    type: 'value',
+    pattern: 'sk-',
+    flags: 'i',
+    severity: 'high',
+    note: 'sk- 型 API 密钥',
+    matcher: /\bsk-[A-Za-z0-9_-]{16,}\b/
+  },
+  {
+    type: 'value',
+    pattern: 'ghp_',
+    flags: 'i',
+    severity: 'high',
+    note: 'GitHub Personal Access Token',
+    matcher: /\bghp_[A-Za-z0-9]{20,}\b/
+  },
+  {
+    type: 'value',
+    pattern: 'uri-userinfo-password',
+    flags: 'i',
+    severity: 'high',
+    note: 'URI 连接串 userinfo 口令片段（只遮口令，保留 scheme/user/host）',
+    matcher: /^([a-z][a-z0-9+.-]*:\/\/)([^@\s:]+):([^@\s]+)@/i,
+    spanGroup: 3
+  },
+  {
+    type: 'value',
+    pattern: 'base64',
+    flags: 'i',
+    severity: 'medium',
+    note: '长 base64 串（至少 32 字符，可选 = 填充）',
+    matcher: /^[A-Za-z0-9+/]{32,}={0,2}$/
+  }
+];
+
+function listAllRules() {
+  const publicView = ({ type, pattern, flags, severity, note }) => ({ type, pattern, flags, severity, note });
+  return [...listRules().map(publicView), ...VALUE_RULES.map(publicView)];
 }
 
-function listAllRules() { notImplemented('rules.listAllRules'); }
-function matchValue() { notImplemented('rules.matchValue'); }
+// 值规则命中返回 { matched, matchBy, pattern, severity, span, hits }。
+// span 记录命中片段在原文中的 [start,end)；整值规则的 span 覆盖整段匹配。
+// 未命中时 span 不返回，避免调用方误用。
+function matchValue(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+
+  for (const rule of VALUE_RULES) {
+    const match = rule.matcher.exec(text);
+    if (!match) continue;
+
+    const groupIndex = rule.spanGroup || 0;
+    const token = String(match[groupIndex] || '');
+    if (!token) continue;
+
+    const offset = groupIndex === 0
+      ? match.index
+      : match.index + match[0].indexOf(token);
+    if (offset < 0) continue;
+
+    const span = { start: offset, end: offset + token.length };
+    const hit = { type: 'value', pattern: rule.pattern, severity: rule.severity, span };
+    return {
+      matched: true,
+      matchBy: 'value',
+      pattern: rule.pattern,
+      flags: rule.flags,
+      severity: rule.severity,
+      span,
+      hits: [hit]
+    };
+  }
+
+  return { matched: false, matchBy: null, hits: [] };
+}
 
 function matchKey(key, options = {}) {
   const rules = Array.isArray(options.rules) ? options.rules : listRules();
@@ -63,4 +140,24 @@ function matchKey(key, options = {}) {
   };
 }
 
-module.exports = { listRules, matchKey, listAllRules, matchValue };
+// 键名与值规则的组合入口。键名命中时整值遮盖优先，span 不生效（matchBy='both'）。
+// 仅值规则命中时返回 span，供渲染只遮口令片段；span 由调用方设为非枚举，不进 scan 输出。
+function matchEntry(key, value, options = {}) {
+  const keyMatch = matchKey(key, { rules: options.rules });
+  const valueMatch = typeof value === 'string' ? matchValue(value) : { matched: false, span: null };
+
+  let matchBy = null;
+  if (keyMatch.matched && valueMatch.matched) matchBy = 'both';
+  else if (keyMatch.matched) matchBy = 'key';
+  else if (valueMatch.matched) matchBy = 'value';
+
+  return {
+    matched: Boolean(matchBy),
+    matchBy,
+    keyMatched: keyMatch.matched,
+    valueMatched: valueMatch.matched,
+    span: keyMatch.matched ? null : (valueMatch.span || null)
+  };
+}
+
+module.exports = { listRules, matchKey, listAllRules, matchValue, matchEntry };

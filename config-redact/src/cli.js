@@ -56,6 +56,7 @@ function parseArgs(args) {
 function publicFindings(findings, showOriginal) {
   return findings.map((finding) => {
     const copy = { ...finding };
+    if (showOriginal && finding.value !== undefined) copy.value = finding.value;
     if (!showOriginal) delete copy.value;
     return copy;
   });
@@ -140,7 +141,7 @@ async function apply(positionals, flags, io, options) {
 async function rulesList(positionals, flags, io) {
   if (!flags.list) throw new Error('rules 子命令需要 --list');
   if (positionals.length) throw new Error(`rules 不接受位置参数：${positionals.join(' ')}`);
-  const list = rules.listRules();
+  const list = rules.listAllRules();
   io.out.write(`${JSON.stringify({ rules: list, count: list.length }, null, 2)}\n`);
   return 0;
 }
