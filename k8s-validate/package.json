@@ -1,0 +1,10 @@
+{
+  "name": "k8s-validate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地离线 K8s manifest 结构与规范校验器（M0 骨架）",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check bin/k8scheck.js && node --check src/parse.js && node --check src/builtin.js && node --check src/policy.js && node --check src/report.js && node --check src/cli.js"
+  }
+}
