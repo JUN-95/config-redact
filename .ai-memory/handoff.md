@@ -1,9 +1,9 @@
 # 交接检查点
 
-**更新时间**: 2026-12-06 11:40
-**当前目标**: log-timeline 本体（M0/M1/M2）—— 三阶段全部完成，等待用户确认提交
-**当前阶段**: log-timeline 六波全绿（37/37），真实 20 文件端到端通过；config-redact M3 已提交 `75ad71c`
-**完成度**: config-redact M0–M3 全部提交（HEAD 前序 `75ad71c`）；log-timeline M0 2 Wave / M1 2 Wave / M2 2 Wave 全部完成，新增文件未提交，当前 HEAD `75ad71c`
+**更新时间**: 2026-12-06 20:30
+**当前目标**: plan-explain（Terraform plan 人话翻译器）—— M0/M1 两阶段完成，等待用户确认提交
+**当前阶段**: plan-explain 四波全绿（30/30），真实 terraform v1.13.3 plan.json 端到端 19/19 true；log-timeline 本体已提交 `1365d50`
+**完成度**: config-redact M0–M3 全部提交（`75ad71c`）；log-timeline M0/M1/M2 六波全部提交（`1365d50`）；plan-explain M0/M1 四波完成未提交，当前 HEAD `1365d50`
 
 ## 交接（四字段）
 
@@ -42,11 +42,16 @@
   - M3 Wave 2 完成：`src/rules.js` 末尾追加 `scanRulesText()`（单一规则来源、URI 去首尾锚点但仍只取口令 span、matcher 不外泄、既有导出不变）；`src/rulekit.js` 实现 `listRuleMeta` / `scanText` / `maskText`，span 非枚举、JSON 零原值、从后往前替换、幕等。首跑 URI 2 条失败（整值锚定），去锚点后 76/76 全绿。
   - M3 Wave 3 完成：`package.json` 纳入 rulekit 语法检查并更新描述；`README.md` 增 §2.4/§3.4 API 段、证据边界与 76 条断言计数；`Plan/13` 补 S1–S3、实测证据与 §7 SELF-AUDIT。证据：`npm run check` 退出 0；`node --test` 76/76/0；真实 20 个 vmware.log `scanText` 全 `matched=false`，合成注入命中/遮盖/零原值/原文保留。用户确认后提交 `75ad71c`（8 files, +499/-16）。
   - log-timeline 本体：新增 `Plan/14`（真实证据：20 个主日志 73642 行 100% ISO UTC、0 行 JSON Lines、级别稀疏、方括号多为 PID、多机时间交叠）与 `Plan/15`（三阶段方案 + 三池自审 + 六波出口 + SELF-AUDIT）。M0（16 条）JSON Lines/ISO/md/坏行/退出码/默认脱敏；M1（13 条）纯文本正则/epoch/时区/csv/时间窗/trace/assumed-utc；M2（8 条）迭代器归并/惰性逐行读取/合成凭据遮盖/10 万行性能/幂等。实现文件：`bin/logline.js`、`src/{cli,ts,merge,group,emit}.js`、`src/readers/index.js`、`README.md`、三个测试文件。证据：`npm run check` 0；`node --test` 37/37；真实 20 文件 73642 条 100% 解析、全局升序、20 来源、级别未臆测、PID 未误当 trace、源未改；单文件 2283 条端到端 10/10；10 万行 0.8s / RSS 196MB（README 披露内存非恒定）。
+  - log-timeline 本体已提交 `1365d50`（15 files, +1477/-8），工作区干净。`--redact` 只读复用 `config-redact/src/rulekit`；真实凭据零命中，遮盖由合成注入验证。
+  - plan-explain：新增 `Plan/16`（真实证据：terraform v1.13.3 存在于 FormatHub tools 但不在 PATH，实跑 init/plan/show-json 全 0；本机 0 个真实 .tf/plan JSON/provider；实测 `resource_changes[].change` 嵌套结构与 TECH.md 扁平假设不符）、`Plan/17`（M0/M1 方案 + 三池自审 + 四波出口 + SELF-AUDIT）。M0（11 条）读取/校验/归一化/分类统计；M1（19 条）三条高危规则+反例/md/json/退出码/stdin/性能/幂等。实现：`bin/planx.js`、`src/{plan,classify,risk,report,cli}.js`、`README.md`、两个测试文件。踩坑：`no-op` 未归一为 `noop`、IAM 规则数组分支未递归、M0-01 断言 source 写死相对路径；均修正。证据：`npm run check` 0；`node --test` 30/30；真实 terraform plan.json md/json 退出 0、按真实 change.actions 解析、零原值、幂等、源未改；二进制 plan 调用 terraform 成功、PATH 清空拒绝退出 2；stdin 零 terraform 依赖；合成注入 delete RDS + 0.0.0.0/0 退出 1、egress 反例不误报。范围裁决：只做 M0/M1，M2 自定义规则与 M3 cost-diff 共用无真实证据不提前做。
 - **未完成项（下一步 + 入口）**：
-  - 当前 HEAD `75ad71c`；log-timeline 新增文件（Plan/14、Plan/15、README.md、bin/、src/、test/、package.json）未提交，等用户确认后提交。
-  - log-timeline 三阶段已全部完成，无代码待办。`--redact` 复用 `config-redact/src/rulekit`（只读引用，未改其源码）；真实凭据零命中，遮盖由合成注入验证。后续若做 M3+ 插件化需真实需求证据，不提前实现。
+  - 当前 HEAD `1365d50`；plan-explain 新增文件（Plan/16、Plan/17、README.md、bin/、src/、test/、package.json）未提交，等用户确认后提交。
+  - plan-explain 两阶段已全部完成，无代码待办。高危规则用合成注入验证（本机无真实业务 plan/provider），README 已诚实披露；M2/M3 需真实需求证据后才启动。
+  - 工具清单剩余未实现：plan-explain（本轮待提交）之后的 05 iam-analyze、06 agent-sandbox、07 cost-diff、08 port-scan、09 config-unify、10 k8s-validate 仍只有文档，须逐个先采真实证据再开发。
 - **阻塞项（决策点）**：无；`verifier_status` 由 verifier 填写，Agent 不自填。
 
 ## 目标对齐
 
-用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）、Wave 3 批量目录（58 pass）、Wave 4 缺口修复 + README + 真实目录端到端（61 pass / 0 fail）全部完成。M2 四波收官并提交（`98b3e76`）。指令「M3 先按约定做一版，缺证据就补」→ 采集真实日志证据（Plan/12，凭据 0 命中），用户两项裁决后完成 M3 三波（Plan/13，76/76），提交 `75ad71c`。指令「把 log-timeline 本体也实现出来」→ 采集真实日志格式证据（Plan/14），写 Plan/15 方案，六波 TDD 完成 M0/M1/M2（37/37），真实 20 文件端到端通过，等待用户确认提交。
+用户指令「如果完成了，继续完成其他的工具的开发」→ 先把 log-timeline 本体提交 `1365d50`；按清单顺序启动 04 plan-explain：采集真实证据（Plan/16，terraform v1.13.3 实跑 + 数据契约偏差实测），写 Plan/17 方案，四波 TDD 完成 M0/M1（30/30），真实 plan.json 端到端 19/19 true，等待用户确认提交。
+
+历史：用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）、Wave 3 批量目录（58 pass）、Wave 4 缺口修复 + README + 真实目录端到端（61 pass / 0 fail）全部完成。M2 四波收官并提交（`98b3e76`）。指令「M3 先按约定做一版，缺证据就补」→ 采集真实日志证据（Plan/12，凭据 0 命中），用户两项裁决后完成 M3 三波（Plan/13，76/76），提交 `75ad71c`。指令「把 log-timeline 本体也实现出来」→ 采集真实日志格式证据（Plan/14），写 Plan/15 方案，六波 TDD 完成 M0/M1/M2（37/37），真实 20 文件端到端通过，等待用户确认提交。
