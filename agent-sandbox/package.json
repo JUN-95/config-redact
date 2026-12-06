@@ -1,0 +1,10 @@
+{
+  "name": "agent-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地 AI Agent 云沙箱策略生成器（短期凭证 + 最小权限草稿 + 审计清单）",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check bin/agentsbx.js && node --check src/templates/index.js && node --check src/policy.js && node --check src/guard.js && node --check src/sts.js && node --check src/audit.js && node --check src/bundle.js && node --check src/cli.js"
+  }
+}
