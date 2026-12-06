@@ -71,12 +71,29 @@ stdout 只输出结构化结果；错误与警告走 stderr。
 
 ## 验证状态
 
-- `node --test`：**35 tests / 35 pass / 0 fail**（M0 12 + M1 23）。
+- `node --test`：**43 tests / 43 pass / 0 fail**（M0 12 + M1 23 + BUG 回归 8）。
 - `npm run check`：退出 0。
 - 真实单文件：教学环境真实 `nginx2-deployment.yml`（24 行），行号全部落在源文件范围内、零原值、源文件 mtime 未变、幂等。
 - 真实目录：KubePilot `deploy/` 5 个真实 manifest 批量，汇总一致、零原值。
 - 真实反例：Ansible playbook 退出 0、零 finding（非 K8s YAML 不误报）。
 - 合成注入：多文档语法错误局部拒绝、CRD 未知 kind、自定义规则禁用 labels——明确标注非真实业务样本。
+
+## BUG 修复记录（2026-12-06）
+
+依据 `../Plan/24` 探测报告，修复 8 个真实缺陷，全部由 `test/k8s-validate.bugfix.red.test.js` 的 8 条断言冻结：
+
+| # | 缺陷 | 修复 |
+| --- | --- | --- |
+| 1 | metadata 硬编码 2 空格缩进 → 4 空格误报 | metadata 子字段改为缩进宽度无关（`parse.js`） |
+| 2 | resources 硬编码 ≥8 空格 → Pod 紧凑写法误报 | resources/requests/limits 改为缩进无关（`policy.js`） |
+| 3 | 引号包裹 latest 镜像漏报 | 镜像值先剥离成对引号再判 tag（`policy.js`） |
+| 4 | 注释掉的探针被当真 | 所有行先剥离行尾注释再匹配（`parse.js` 的 `stripComment`） |
+| 5 | `metadata: # inline` 连锁误报 | 顶层字段统一走注释剥离（`parse.js`） |
+| 6 | `--- # comment` 分隔符不识别 | 分隔符正则允许尾随注释（`parse.js`） |
+| 7 | labels 有但无 app 键漏报 | 记录 `hasAppLabel`，`REQUIRE_LABELS` 按 app 键判断（`parse.js` / `policy.js`） |
+| 8 | 语法错误退出码 0 且报"未发现问题" | `parse-error` 参与退出码：无 finding 时退出 2（`cli.js`） |
+
+回归：`npm run check` 0；`node --test` 43/43；真实 KubePilot deploy 16/16（含 4 空格缩进合规样本、零原值、幂等、非 K8s YAML 不误报、源文件未改）。
 
 ## 已知限制
 

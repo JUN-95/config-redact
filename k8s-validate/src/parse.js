@@ -1,5 +1,26 @@
 'use strict';
 
+// 剥离行尾注释（# 前需有空白或行首），但保留引号内的 #（镜像/名称可含 #）。
+// 供各字段解析共用，避免有的路径处理注释、有的不处理（BUG-5 根因）。
+function stripComment(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote && line[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
+  }
+  return line;
+}
+
+// YAML 文档分隔符：允许 `---` 后跟空白与注释（BUG-6：`--- # second doc`）。
+function isDocSeparator(line) {
+  return /^---\s*$/.test(line) || /^---\s+#.*$/.test(line);
+}
+
 // 按行首 --- 分割文档；startLine 是文档内容在源文件中的物理行号（1-based）。
 // --- 分隔符自身不计入任何文档内容，也不产生 no-colon 噪声。
 function splitDocuments(text) {
@@ -11,7 +32,7 @@ function splitDocuments(text) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^---\s*$/.test(line)) {
+    if (isDocSeparator(line)) {
       if (current.some((l) => l.trim() !== '')) {
         docs.push({ text: current.join('\n'), lines: current.slice(), startLine, docIndex: docs.length });
       }
@@ -36,35 +57,57 @@ const KNOWN_KINDS = new Set([
 ]);
 
 function topLevelValue(lines, key) {
-  const re = new RegExp(`^${key}:\\s*(.*?)\\s*(?:#.*)?$`);
+  const re = new RegExp(`^${key}:\\s*(.*?)\\s*$`);
   for (let i = 0; i < lines.length; i++) {
-    const m = re.exec(lines[i]);
+    const m = re.exec(stripComment(lines[i]));
     if (m) return { value: m[1].trim(), line: i + 1 };
   }
   return null;
 }
 
-// 从 metadata 段（缩进 2 空格）取 name / labels 存在性。
+// 从 metadata 段取 name / labels；缩进宽度无关（BUG-1：4 空格缩进），
+// 只要比 metadata: 本身缩进更深即视为其子字段（BUG-5：metadata: # inline）。
 function metadataInfo(lines, base) {
   let inMeta = false;
-  const result = { name: null, nameLine: null, metadataLine: null, hasLabels: false, labelsLine: null };
+  let metaIndent = -1;
+  const result = {
+    name: null, nameLine: null, metadataLine: null,
+    hasLabels: false, labelsLine: null, hasAppLabel: false
+  };
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^metadata:\s*$/.test(line)) {
-      inMeta = true;
-      if (result.metadataLine === null) result.metadataLine = base + i;
+    const clean = stripComment(lines[i]);
+    const metaHit = /^(\s*)metadata:\s*(.*)$/.exec(clean);
+    if (metaHit) {
+      // 顶层 metadata（缩进 0）；嵌套的 template.metadata 缩进 > 0，不当作根 metadata。
+      if (metaHit[1].length === 0) {
+        inMeta = true;
+        metaIndent = 0;
+        if (result.metadataLine === null) result.metadataLine = base + i;
+      }
       continue;
     }
-    if (/^\S/.test(line)) inMeta = false;
+    if (clean.trim() === '') continue;
+    const indent = /^\s*/.exec(clean)[0].length;
+    if (indent <= metaIndent) { inMeta = false; continue; }
     if (!inMeta) continue;
-    const name = /^\s{2}name:\s*(.+?)\s*(?:#.*)?$/.exec(line);
-    if (name && result.name === null) {
-      result.name = name[1].trim();
+
+    const name = /^(\s*)name:\s*(.+)$/.exec(clean);
+    if (name && name[1].length > metaIndent && result.name === null) {
+      result.name = name[2].trim();
       result.nameLine = base + i;
     }
-    if (/^\s{2}labels:\s*$/.test(line)) {
+    const labels = /^(\s*)labels:\s*(.*)$/.exec(clean);
+    if (labels && labels[1].length > metaIndent) {
       result.hasLabels = true;
       result.labelsLine = base + i;
+    }
+    // labels 子键（app: ...）只认比 labels 缩进更深的行（BUG-7）。
+    if (result.hasLabels && result.labelsLine !== null) {
+      const app = /^(\s*)app:\s*\S/.exec(clean);
+      if (app && labels === null) {
+        const labelsIndent = /^\s*/.exec(lines[result.labelsLine - base])[0].length;
+        if (app[1].length > labelsIndent) result.hasAppLabel = true;
+      }
     }
   }
   return result;
@@ -90,7 +133,7 @@ function parseManifest(doc) {
 
   const imageLines = [];
   for (let i = 0; i < doc.lines.length; i++) {
-    const m = /^\s*image:\s*(.+?)\s*(?:#.*)?$/.exec(doc.lines[i]);
+    const m = /^\s*image:\s*(.+?)\s*$/.exec(stripComment(doc.lines[i]));
     if (m) imageLines.push({ value: m[1].trim(), line: base + i });
   }
   if (imageLines.length) lineMap.image = imageLines[0].line;
@@ -98,7 +141,10 @@ function parseManifest(doc) {
   const manifest = {
     kind: kindHit.value,
     apiVersion: apiHit ? apiHit.value : null,
-    metadata: { name: meta.name, metadataLine: meta.metadataLine, hasLabels: meta.hasLabels, labelsLine: meta.labelsLine },
+    metadata: {
+      name: meta.name, metadataLine: meta.metadataLine,
+      hasLabels: meta.hasLabels, labelsLine: meta.labelsLine, hasAppLabel: meta.hasAppLabel
+    },
     spec: hasSpec(doc.lines) ? {} : null,
     docIndex: doc.docIndex || 0,
     startLine: base,
@@ -111,4 +157,4 @@ function parseManifest(doc) {
   return manifest;
 }
 
-module.exports = { splitDocuments, parseManifest, WORKLOAD_KINDS, KNOWN_KINDS };
+module.exports = { splitDocuments, parseManifest, stripComment, isDocSeparator, WORKLOAD_KINDS, KNOWN_KINDS };

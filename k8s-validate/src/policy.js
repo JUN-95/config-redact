@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { stripComment } = require('./parse');
 
 const RULE_DEFS = [
   { id: 'NO_LATEST_IMAGE', severity: 'high', description: '容器镜像不得为 latest 或缺 tag' },
@@ -44,14 +45,25 @@ function loadRules(file) {
   return RULE_DEFS.filter((r) => parsed.enabled.includes(r.id)).map((r) => ({ ...r }));
 }
 
+// 镜像值归一：剥离包裹引号（BUG-3：image: "nginx:latest"）。
+// 只处理成对的首尾引号，不改动 tag 内字符。
+function unquoteImage(value) {
+  const v = String(value == null ? '' : value).trim();
+  if (v.length >= 2 && ((v[0] === '"' && v[v.length - 1] === '"') || (v[0] === "'" && v[v.length - 1] === "'"))) {
+    return v.slice(1, -1).trim();
+  }
+  return v;
+}
+
 function containerInfo(manifest) {
-  const lines = manifest.rawLines || [];
+  const lines = (manifest.rawLines || []).map(stripComment);
   const images = manifest.imageLines || [];
-  const hasResources = lines.some((l) => /^\s{8,}resources:\s*$/.test(l) || /^\s{8,}resources:\s*\S/.test(l));
-  const hasRequests = lines.some((l) => /^\s*requests:\s*\S/.test(l) || /^\s*requests:\s*$/.test(l));
-  const hasLimits = lines.some((l) => /^\s*limits:\s*\S/.test(l) || /^\s*limits:\s*$/.test(l));
-  const hasReadiness = lines.some((l) => /readinessProbe:/.test(l));
-  const hasLiveness = lines.some((l) => /livenessProbe:/.test(l));
+  // 缩进无关：只要出现 resources/requests/limits 键即视为存在（BUG-2：Pod 紧凑 4 空格）。
+  const hasResources = lines.some((l) => /^\s*resources:\s*(\S|$)/.test(l));
+  const hasRequests = lines.some((l) => /^\s*requests:\s*(\S|$)/.test(l));
+  const hasLimits = lines.some((l) => /^\s*limits:\s*(\S|$)/.test(l));
+  const hasReadiness = lines.some((l) => /^\s*readinessProbe:/.test(l));
+  const hasLiveness = lines.some((l) => /^\s*livenessProbe:/.test(l));
   return { images, hasResources: hasResources && hasRequests && hasLimits, hasReadiness, hasLiveness };
 }
 
@@ -71,7 +83,7 @@ function applyRules(manifest, rules) {
 
   if (enabled.has('NO_LATEST_IMAGE')) {
     for (const img of info.images) {
-      const value = img.value || '';
+      const value = unquoteImage(img.value);
       const bare = !/:/.test(value.split('/').pop());
       const latest = /:\s*latest\s*$/.test(value);
       if (bare || latest) {
@@ -85,7 +97,7 @@ function applyRules(manifest, rules) {
   if (enabled.has('REQUIRE_PROBES') && info.images.length && (!info.hasReadiness || !info.hasLiveness)) {
     push('REQUIRE_PROBES', 'medium', info.images[0].line, '工作负载缺少 readinessProbe 或 livenessProbe');
   }
-  if (enabled.has('REQUIRE_LABELS') && !manifest.metadata.hasLabels) {
+  if (enabled.has('REQUIRE_LABELS') && !(manifest.metadata && manifest.metadata.hasAppLabel)) {
     push('REQUIRE_LABELS', 'low', manifest.lineMap.metadata || base, 'metadata 缺少标准 labels（app）');
   }
   return findings;

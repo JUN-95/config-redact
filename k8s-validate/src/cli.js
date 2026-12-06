@@ -149,13 +149,17 @@ async function run(argv, io) {
       summary: { files: files.length, totalFindings: allFindings.length, failures: allWarnings.length }
     };
     out.write(format === 'json' ? emitJson(report) : emitMd(report));
-    return allFindings.length ? 1 : (allWarnings.some((w) => w.code === 'file-error') ? 2 : 0);
+    // 有违规优先 1；无违规但有读取失败/语法错误 → 2（与 README 退出码契约一致，BUG-8）。
+    return allFindings.length ? 1
+      : (allWarnings.some((w) => w.code === 'file-error' || w.code === 'parse-error') ? 2 : 0);
   }
 
   try {
     const report = validateOne(target, rules);
     out.write(format === 'json' ? emitJson(report) : emitMd(report));
-    return report.findings.length ? 1 : 0;
+    // 语法错误文档被跳过时必须给出非 0 退出码，不能报"未发现问题"后退出 0（BUG-8）。
+    return report.findings.length ? 1
+      : (report.warnings.some((w) => w.code === 'parse-error') ? 2 : 0);
   } catch (error) {
     err.write(`${error.message}\n`);
     return 2;
