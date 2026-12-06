@@ -211,6 +211,8 @@ function redactYaml(text, options) {
     const { value, comment } = splitInlineComment(content.slice(colon + 1), '#');
     if (!value.trim()) return line;
     const core = value.trim();
+    // M2：空值行（key: "" / key: ''）与 .env 口径对齐，原样保留不遮盖。
+    if (unquoteCore(core).inner.trim() === '') return line;
 
     // M2：Secret 段强制整值遮盖（不解码 base64），保留引号/注释/缩进。
     // maskCore 对已遮盖的 "********" 再跑一次结果相同，保证幂等。

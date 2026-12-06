@@ -1,9 +1,9 @@
 # 交接检查点
 
-**更新时间**: 2026-12-06 10:55
-**当前目标**: config-redact M2（配置脱敏器 K8s Secret 特化 + 批量目录）
-**当前阶段**: M2 Wave 3（批量目录）已完成，Wave 4（缺口修复 + README + 端到端）待开始
-**完成度**: M0 4/4 Wave（已提交 `7b6749d`）；M1 4/4 Wave（Wave 1 已提交 `3f249fb`，Wave 2–4 已提交 `33e3059`）；M2 3/4 Wave（Wave 1 已提交 `4613656`，Wave 2–3 未提交）
+**更新时间**: 2026-12-06 11:05
+**当前目标**: config-redact M2（配置脱敏器 K8s Secret 特化 + 批量目录）—— 四波全部完成
+**当前阶段**: M2 Wave 4（缺口修复 + README + 端到端）已完成，全量 61/61；等待用户确认提交 Wave 4
+**完成度**: M0 4/4 Wave（已提交 `7b6749d`）；M1 4/4 Wave（Wave 1 已提交 `3f249fb`，Wave 2–4 已提交 `33e3059`）；M2 4/4 Wave（Wave 1 已提交 `4613656`，Wave 2–3 已提交 `e383349`，Wave 4 未提交）
 
 ## 交接（四字段）
 
@@ -35,11 +35,12 @@
   - `config-redact/test/config-redact.array.test.js`（Wave 4 回归，新增）
   - `config-redact/{PROMPT.md,TECH.md,LAB.md}`（规格与实验手册，全部只读）
   - `.ai-memory/20261202/daily.md`（蒸馏索引）
+  - M2 Wave 4 完成：`src/walk.js` 新增 `isYamlDocMarker()`（`---`/`...` 跳过不记 `no-colon`）与 `nextYamlIndent()`（区分嵌套块与空值行），`walkYaml` 对 `key: ""`/`key:` 无子块记 `empty-value` warning 且不记 finding；`src/render.js` 的 YAML 空值行原样保留（含 Secret 段），保留引号与行内注释。`README.md` 全量更新至 M2（Secret 特化、批量目录命令/退出码/失败档位、空值与 `---` 放行、base64 无真实样本声明）。证据：`npm run check` 退出 0；`node --test --test-reporter=tap` 61 tests / 61 pass / 0 fail；真实 KubePilot deploy 端到端 10/10 true（5 文件汇总、Secret 2 处 `matchBy=secret`、空值第 14 行 warning、`rbac.yaml` `no-colon=0`、零原值、源目录未变、空值与注释保留、`REPLACE_ME` 已遮）。临时校验脚本已删除。SELF-AUDIT 已写入 `Plan/11` §7。
 - **未完成项（下一步 + 入口）**：
-  - Wave 4：空值/`---` 修复（3 条红灯断言）+ README M2 段 + 真实 KubePilot deploy 目录端到端 + SELF-AUDIT；全量测试需 0 fail。
-  - 当前 HEAD `4613656`；Wave 2–3 改动（walk.js、render.js、cli.js、Plan/11、handoff）未提交，等用户确认后提交。`data:` base64 无真实样本，实现时必须标注合成验证。
+  - 当前 HEAD `e383349`；Wave 4 改动（walk.js、render.js、README.md、Plan/11、handoff）未提交，等用户确认后提交。
+  - M2 四波已全部完成、全量 61/61。下一步须由用户发起新阶段（M3 规则集抽取需真实需求证据后才启动，不提前做）。`data:` base64 无真实样本，README 已标注合成验证。
 - **阻塞项（决策点）**：无；`verifier_status` 由 verifier 填写，Agent 不自填。
 
 ## 目标对齐
 
-用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）与 Wave 3 批量目录（58 pass）已完成。下一步 Wave 4：缺口修复 + README + 真实目录端到端。
+用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）、Wave 3 批量目录（58 pass）、Wave 4 缺口修复 + README + 真实目录端到端（61 pass / 0 fail）全部完成。M2 四波收官，等待用户确认提交 Wave 4。

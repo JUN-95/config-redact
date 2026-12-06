@@ -2,7 +2,7 @@
 
 本地识别配置文件中的敏感字段并遮盖，保留结构供贴工单、写文档、发截图。不上传、不联网、不自动修改用户文件。
 
-> 当前实现为 **M1**：`.env` / `.json` / `.yaml` / `.yml` / `.toml`，键名规则 + 值特征规则（含 URI 连接串口令片段遮盖）。K8s Secret 与批量目录仍未实现；`--dry-run` 的安全摘要是最终形态，不输出可 patch 的标准 unified diff。详见「已知限制」。
+> 当前实现为 **M2**：五种格式（`.env` / `.json` / `.yaml` / `.yml` / `.toml`）、键名 + 值特征规则、K8s Secret 特化与批量目录模式。`--dry-run` 的安全摘要是最终形态，不输出可 patch 的标准 unified diff。详见「已知限制」。
 
 ## 1. 环境与安装
 
@@ -14,12 +14,13 @@
 node bin/redact.js <command> [options]
 ```
 
-## 2. 当前范围（M1）
+## 2. 当前范围（M2）
 
 ### 2.1 格式
 
 - `.env`、`.json`、`.yaml`、`.yml`、`.toml`，按扩展名选择解析器，未知扩展名直接拒绝。
 - YAML/TOML 为零依赖结构遍历：保留常见缩进、键序、行内注释、引号与 TOML 表头；锚点、别名、合并键、块标量等复杂语法原样保留并在 `warnings` 记 `comment-dropped`，不做结构转换。
+- YAML 空值行（`key: ""` / `key:` 且无子块）与无冒号的文档标记 `---` / `...` 放行：前者记 `empty-value` warning，后者不记 `no-colon`，与 `.env` 口径一致。
 
 ### 2.2 规则
 
@@ -27,6 +28,8 @@ node bin/redact.js <command> [options]
 - 值特征（M1）：AWS `AKIA` 访问键、`sk-` 密钥、`ghp_` token、长 base64、**URI 连接串 userinfo 口令**。
 - `matchBy` 取 `key` / `value` / `both`；键名与值规则同时命中时按键名整值遮盖优先。
 - URI 口令只遮口令片段，保留 scheme、user、host、端口与路径。
+- **K8s Secret（M2）**：仅 YAML/JSON manifest 的顶层 `kind: Secret` 触发，其 `data` / `stringData` 段下**所有字段强制整值遮盖**，键名不敏感也遮（`matchBy='secret'`）；`data` 的 base64 值不解码、整值遮盖。`ConfigMap` 等其他 kind 的 `data` 继续按键名/值规则判断，不误遮普通配置。多文档 YAML 按文档粒度识别，仅 Secret 文档强制。
+- 空值行不遮盖：真实模板中 `K8S_API_TOKEN: ""`（in-cluster 留空）原样保留并记 `empty-value` warning。
 
 ### 2.3 掩码与幂等
 
@@ -50,6 +53,19 @@ node bin/redact.js scan <file> --format json --show-original
 
 有命中时退出码为 `1`，无命中为 `0`。
 
+### 3.1.1 目录批量扫描（M2）
+
+```bash
+# 扫描目录下所有支持扩展名的文件（不递归子目录）
+node bin/redact.js scan <dir> --format json
+node bin/redact.js scan <dir> --format table
+```
+
+- `json` 输出：`{ dir, files: [{ file, format, findings, count, warnings }], failures: [{ file, reason }], summary: { total, withFindings, failed } }`。
+- 只枚举顶层已知扩展名的普通文件；未知扩展名与子目录跳过，不递归。
+- 单文件格式错误记入 `failures`（`reason` 仅错误码，不含文件片段），**不整批中止**，其余文件继续处理。
+- 有命中退出 `1`；无命中但有失败退出 `2`；全干净退出 `0`。
+
 ### 3.2 生成脱敏结果
 
 ```bash
@@ -70,6 +86,26 @@ node bin/redact.js apply <file> --out <redacted-file> --force
 
 成功写入或 dry-run 成功时退出码为 `0`。
 
+### 3.2.1 目录批量应用（M2）
+
+```bash
+# 逐文件渲染到输出目录的同名文件；源文件保持不变
+node bin/redact.js apply <dir> --out <redacted-dir>
+
+# 只输出逐文件安全摘要，不写任何文件
+node bin/redact.js apply <dir> --dry-run
+
+# 目标文件已存在时显式覆盖
+node bin/redact.js apply <dir> --out <redacted-dir> --force
+```
+
+- 目录模式必须显式 `--out <目录>` 或 `--dry-run`；无 `--out` 时拒绝（退出码 2），且**不创建输出目录**。
+- `--out` 不能等于源目录，防止写回源文件。
+- 目标同名文件已存在且无 `--force` 时，该文件记入 `failures`（`output-exists`），**不覆盖**，其余文件继续。
+- `--dry-run` 输出逐文件安全摘要与汇总，不创建输出目录；findings 原值仍不进入 stdout。
+- 输出结构：`{ dir, out, dryRun, files: [{ file, format, count, warnings }], failures, summary: { total, withFindings, failed, written } }`。
+- 退出码：有命中 `1`；无命中有失败 `2`；全干净或 dry-run 成功 `0`。
+
 ### 3.3 查看规则集
 
 ```bash
@@ -82,11 +118,11 @@ node bin/redact.js rules --list
 
 | 码 | 含义 |
 | --- | --- |
-| `0` | 成功（apply / rules，或 scan 无命中） |
-| `1` | scan 有命中（只读结果，非错误） |
-| `2` | 输入或环境错误（未知扩展名、解析失败、缺参、拒绝覆盖等） |
+| `0` | 成功（apply / rules、dry-run，或 scan 无命中） |
+| `1` | 有命中（只读结果或批量已处理，非错误） |
+| `2` | 输入或环境错误（未知扩展名、解析失败、缺参、拒绝覆盖、批量无命中但有失败等） |
 
-警告与错误一律走 stderr；stdout 只输出结构化结果或 diff 摘要。
+目录批量在有命中时优先返回 `1`（命中即需人工处理）；无命中但有失败返回 `2`。警告与错误一律走 stderr；stdout 只输出结构化结果或 diff 摘要。
 
 ## 5. 失败处置
 
@@ -99,24 +135,29 @@ node bin/redact.js rules --list
 | apply 缺 `--out` 且非 `--dry-run` | 拒绝，提示必须显式指定 |
 | apply 传 `--show-original` | 拒绝，提示仅 scan 可用 |
 | `.env` 空值行 / 无 `=` 行 | 放行并在 `warnings` 标记 `empty-value` / `no-equals` |
+| YAML 空值行 / `---` 文档标记 | 空值放行并记 `empty-value`；`---` / `...` 结构标记不记 `no-colon` |
+| 目录批量单文件格式错误 | 记入 `failures`，继续处理其余文件，汇总上报 |
+| 目录 apply 目标同名文件已存在且无 `--force` | 该文件记 `output-exists` 失败，不覆盖，其余继续 |
+| 目录 apply 无 `--out` 或 `--out` 等于源目录 | 拒绝（退出码 2），不创建输出目录、不写回源文件 |
 
 ## 6. 安全边界
 
 - 默认不输出原值；`--show-original` 仅 scan 且带 stderr 警告。
 - 本地处理，不上传、不调用外部 API、不加载远程规则。
 - 不自动修改用户文件；写操作必须显式 `--out`，且默认拒绝覆盖。
+- 目录批量失败原因只写错误码，不回显文件内容或原值；输出目录必须是独立目录。
 - 用 stdout 重定向保存结果可能被日志采集，建议使用 `--out`。
 - 掩码只表示"已遮盖"，不代表值无效；工具不判断密钥真伪。
 
 ## 7. 已知限制
 
 - YAML/TOML 是零依赖结构遍历而非完整规范解析；只覆盖常见缩进映射、序列与 TOML 表头。复杂语法原样保留并标记，不转换、不脱敏其中的键。
-- 不支持 K8s Secret manifest 特化规则；相关实验见 `LAB.md` 的手工等价命令。
+- K8s Secret 识别依赖顶层 `kind: Secret` 的常见写法；`data` 的 base64 值**不解码**、整值遮盖。本地未找到 `data:` base64 真实样本，该分支仅由合成样本验证（见 `LAB.md`），不声称真实证据。
+- 目录批量只枚举顶层已知扩展名普通文件，不递归子目录；`.txt` 等未知文件跳过。
 - 长 base64 规则按字符集与长度判定，32 位纯十六进制串（如 MD5）会被**保守过遮**；安全优先，宁可多遮。
 - 键名按完整分词匹配，复数段不视为命中：`api_key` 会命中，`api_keys` / `tokens` 不会（值特征规则仍可命中其值）。
 - URI 口令规则按 `scheme://user:password@host` 识别；口令含 `@` 或空白的写法不支持，会按整值规则处理或跳过。
 - `--dry-run` 的逐行 `-/+` 摘要是**最终形态**，不是标准 unified diff，不可直接作为 patch 应用；原始侧命中值统一显示 `[REDACTED]`。
-- 不支持批量目录模式，一次只处理一个文件。
 - `.env` 输出会把行尾统一为 LF；JSON 会按检测到的缩进重新序列化，键序保留，极端混用缩进可能被规范化。
 - 无法识别所有可能的密钥，也无法判断一个看起来像密钥的值是否真的有效。
 - 不处理二进制文件与压缩包内的配置。
@@ -125,7 +166,7 @@ node bin/redact.js rules --list
 
 ```bash
 npm run check        # 全部源文件语法检查
-npm test             # node --test，43 条断言（M0 25 + M1 18）全绿
+npm test             # node --test，61 条断言（M0 25 + M1 18 + M2 18）全绿
 ```
 
 分享测试日志时建议过滤用例名（部分用例名含示例密钥串），只保留计数与结论。
@@ -135,8 +176,8 @@ npm test             # node --test，43 条断言（M0 25 + M1 18）全绿
 | 阶段 | 范围 |
 | --- | --- |
 | M0 | `.env` + JSON，键名规则 |
-| M1（当前） | YAML / TOML + 值特征规则（含 URI 口令片段遮盖）；安全摘要定为终态 |
-| M2 | K8s Secret 特化规则 + 批量目录模式 |
+| M1 | YAML / TOML + 值特征规则（含 URI 口令片段遮盖）；安全摘要定为终态 |
+| M2（当前） | K8s Secret 特化规则 + 批量目录模式 + YAML 空值/`---` 缺口修复 |
 | M3 | 与 log-timeline 共用规则集（仅在确实需要时抽取） |
 
 后续阶段必须在前一阶段有真实使用证据后才启动。

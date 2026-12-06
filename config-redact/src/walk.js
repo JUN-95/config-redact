@@ -58,6 +58,23 @@ function entryFor(key, value, options) {
   return rules.matchEntry(key, value, options);
 }
 
+// 文档结构标记：跳过且不记 no-colon（真实 rbac.yaml 有 3 条 ---）。
+function isYamlDocMarker(text) {
+  const trimmed = String(text || '').trim();
+  return /^---\s*$/.test(trimmed) || /^\.\.\.\s*$/.test(trimmed);
+}
+
+// 取下一非空、非注释行的缩进；用于区分「嵌套块」与「key: 后为空」。
+function nextYamlIndent(lines, start) {
+  for (let i = start; i < lines.length; i += 1) {
+    const text = lines[i];
+    const trimmed = String(text || '').trim();
+    if (!trimmed || trimmed.startsWith('#') || isYamlDocMarker(text)) continue;
+    return /^[ \t]*/.exec(text)[0].replace(/\t/g, '  ').length;
+  }
+  return -1;
+}
+
 function walkYaml(text, options) {
   const findings = [];
   const warnings = [];
@@ -91,6 +108,8 @@ function walkYaml(text, options) {
   lines.forEach((rawLine, index) => {
     const line = index + 1;
     if (!rawLine.trim() || rawLine.trim().startsWith('#')) return;
+    // M2：--- / ... 是文档结构标记，不是无冒号的数据行。
+    if (isYamlDocMarker(rawLine)) return;
 
     const leading = /^[ \t]*/.exec(rawLine)[0].replace(/\t/g, '  ');
     const indent = leading.length;
@@ -134,7 +153,16 @@ function walkYaml(text, options) {
     truncate(indent);
     const path = joinPath(currentPath(), key);
     levels.push({ indent, label: key });
-    if (!valuePart) return; // 嵌套块，等子行继续
+    if (!valuePart) {
+      // 下一行缩进更深 → 嵌套块，等子行继续；否则是空值行（与 .env 对齐：放行 + warning）。
+      if (nextYamlIndent(lines, index + 1) > indent) return;
+      warnings.push({ line, code: 'empty-value', message: '跳过空值行' });
+      return;
+    }
+    if (stripQuotes(valuePart) === '') {
+      warnings.push({ line, code: 'empty-value', message: '跳过空值行' });
+      return;
+    }
     record(key, stripQuotes(valuePart), path, line);
   });
 
