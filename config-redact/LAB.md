@@ -1,8 +1,8 @@
 # 实验手册：config-redact（配置脱敏器）
 
-> 工具成熟度：**未实现**。本目录目前只有 `PROMPT.md` / `TECH.md` 规格，没有可执行代码。
-> 下方"规格命令"区块的命令**仅作设计展示，不可运行**；真正能跑的是"手工等价实验"。
-> 规格来源：`PROMPT.md:60-62`（接口契约）、`TECH.md:70-76`（接口与退出码）。
+> 工具成熟度：**M3 已实现**（`.env` / JSON / YAML / TOML + K8s Secret + 批量目录 + 可复用规则集 API），`npm test` 76/76 全绿。
+> 下方规格命令均可直接运行；"手工等价实验"保留作对照，展示没有工具时要做多少事。
+> 规格来源：`PROMPT.md:60-62`（接口契约）、`TECH.md:70-76`（接口与退出码）；命令行入口为 `bin/redact.js`。
 
 ## 0. 这个实验能让你认识到什么
 
@@ -21,16 +21,29 @@
 | 工作目录 | `E:\Tools\tool-ideas\config-redact` |
 | 样本 | 全部是合成假值（含 `EXAMPLE` / `TEST` 字样），非真实凭据 |
 
-## 2. 规格命令（设计展示，尚未实现，不可运行）
+## 2. 规格命令（已实现，可直接运行）
 
 ```bash
-# 以下命令来自 PROMPT.md:60-62，当前没有实现，运行会报"命令不存在"
-redact scan <file> --format json|table
-redact apply <file> --out <file> [--dry-run] [--show-original]
-redact rules --list
+cd E:/Tools/tool-ideas/config-redact
+node bin/redact.js scan <file> --format json|table
+node bin/redact.js scan <dir> --format json|table
+node bin/redact.js apply <file> --out <file> [--dry-run] [--show-original] [--force]
+node bin/redact.js rules --list
 ```
 
-接口要点：`scan` 只报告命中不改写；`apply --dry-run` 输出 unified diff 且不写文件；`--out` 指定输出路径，`--force` 才覆盖已存在文件（`PROMPT.md:30,82,86`）。退出码：0 成功 / 1 有命中 / 2 输入或环境错误（`TECH.md:76`）。
+接口要点：`scan` 只报告命中不改写；`apply --dry-run` 输出**安全逐行摘要**（原始侧命中值统一显示 `[REDACTED]`，不是可 patch 的 unified diff）且不写文件；`--out` 指定输出路径，`--force` 才覆盖已存在文件（`PROMPT.md:30,82,86`）。退出码：0 成功 / 1 有命中 / 2 输入或环境错误（`TECH.md:76`）。
+
+工具本体最小闭环（合成样本，全程不输出原值）：
+
+```bash
+LAB=$(mktemp -d)
+printf 'DB_PASSWORD=sk_live_TEST_06O5aI8nPrNUux4Byzgjsvtb\nNORMAL_FIELD=fine\n' > "$LAB/app.env"
+node bin/redact.js scan "$LAB/app.env" --format json           # 退出码 1
+node bin/redact.js apply "$LAB/app.env" --dry-run              # 退出码 0，不写文件
+node bin/redact.js apply "$LAB/app.env" --out "$LAB/out.env"   # 源文件不变
+node bin/redact.js apply "$LAB/out.env" --out "$LAB/out2.env"  # 幂等：out2.env 与 out.env 字节一致
+node bin/redact.js rules --list                                # 退出码 0，11 条规则
+```
 
 ## 3. 手工等价实验
 
@@ -140,7 +153,8 @@ grep -c 'AKIAIOSFODNN7EXAMPLE' "$LAB/redacted.yaml"  # 期望 0
 | --- | --- | --- |
 | grep 一把抓不到 `AWS_ACCESS_KEY_ID` | 用了大小写敏感模式 | 加 `-i`（键名关键词规则不区分大小写） |
 | 值被截断了 | 正则没匹配到行尾注释 | 检查正则的 `(\s*(?:#.*)?)$` 部分 |
-| 真工具命令不存在 | 工具未实现 | 用本实验的手工等价命令；或等实现后再跑规格命令 |
+| 真工具报 `MODULE_NOT_FOUND` | 未在 `config-redact` 目录运行，入口是 `bin/redact.js` | 先 `cd E:/Tools/tool-ideas/config-redact` 再运行 `node bin/redact.js ...` |
+| 真工具拒绝未知扩展名（退出码 2） | 只支持 `.env` / `.json` / `.yaml` / `.yml` / `.toml` | 改用受支持扩展名，不要靠内容猜格式 |
 
 ## 5. 清理
 
@@ -151,9 +165,9 @@ cd "E:/Tools/tool-ideas"
 
 ## 6. 边界与诚实声明
 
-- `redact` 命令、数据契约（`Rule` / `Finding` / `RedactResult`）全部来自规格，**当前没有实现**（`PROMPT.md:53-62`）。
+- 工具本体已实现 M3：入口 `bin/redact.js`，数据契约（`Rule` / `Finding` / `RedactResult`）与 API 形状见 `PROMPT.md:53-62`、`README.md` §3.4；`--dry-run` 是安全摘要而非标准 unified diff（用户裁决，见 `README.md` §7）。
 - 手工脚本是等价演示，不是工具本体：它只处理简单 `key: value` 行，不支持嵌套结构、YAML 锚点、多文档、精确注释归属，也不能保证对真实 K8s Secret manifest 的 `data`/`stringData` 全字段命中（`PROMPT.md:69`）。
-- 所有样本都是合成假值，不含真实凭据。
+- 所有样本都是合成假值，不含真实凭据；真实日志凭据命中为 0，M3 片段扫描用合成注入验证，不声称真实泄露。
 - 真实工具的价值在于"保留键序与注释的精确解析 + 幂等 + 规则集可配置"，这些是手工脚本难以完美复现的部分。
 
 ## 7. 资料来源
