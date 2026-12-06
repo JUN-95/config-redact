@@ -91,19 +91,19 @@ function matchValue(value) {
   const text = value === null || value === undefined ? '' : String(value);
 
   for (const rule of VALUE_RULES) {
-    const match = rule.matcher.exec(text);
+    // 用 d 标志取捕获组的精确偏移；不能用 match[0].indexOf(token)，
+    // 否则口令与用户名相同/互为子串时会定位到用户名，导致口令原样泄漏。
+    const flags = rule.matcher.flags.includes('d') ? rule.matcher.flags : `${rule.matcher.flags}d`;
+    const match = new RegExp(rule.matcher.source, flags).exec(text);
     if (!match) continue;
 
     const groupIndex = rule.spanGroup || 0;
     const token = String(match[groupIndex] || '');
     if (!token) continue;
 
-    const offset = groupIndex === 0
-      ? match.index
-      : match.index + match[0].indexOf(token);
-    if (offset < 0) continue;
-
-    const span = { start: offset, end: offset + token.length };
+    const indices = match.indices && match.indices[groupIndex];
+    if (!indices) continue;
+    const span = { start: indices[0], end: indices[1] };
     const hit = { type: 'value', pattern: rule.pattern, severity: rule.severity, span };
     return {
       matched: true,
@@ -173,17 +173,21 @@ function scanRulesText(text) {
     const patternSource = rule.pattern === 'uri-userinfo-password'
       ? rule.matcher.source.replace(/^\^/, '').replace(/\$$/, '')
       : rule.matcher.source;
-    const scanner = new RegExp(patternSource, rule.matcher.flags.includes('g') ? rule.matcher.flags : `${rule.matcher.flags}g`);
+    // 片段扫描同样需要 d 标志：捕获组偏移必须来自 indices，不能靠字符串首次出现位置。
+    const flags = new Set(rule.matcher.flags.split(''));
+    flags.add('g');
+    flags.add('d');
+    const scanner = new RegExp(patternSource, [...flags].join(''));
     for (const match of source.matchAll(scanner)) {
       const token = String(match[groupIndex] || '');
       if (!token) continue;
-      const offset = groupIndex === 0 ? match.index : match.index + match[0].indexOf(token);
-      if (offset < 0) continue;
+      const indices = match.indices && match.indices[groupIndex];
+      if (!indices) continue;
       hits.push({
         type: rule.type,
         pattern: rule.pattern,
         severity: rule.severity,
-        span: { start: offset, end: offset + token.length }
+        span: { start: indices[0], end: indices[1] }
       });
     }
   }
