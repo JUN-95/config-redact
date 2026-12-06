@@ -1,0 +1,10 @@
+{
+  "name": "log-timeline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地多服务日志时间线对齐工具（M0 骨架）",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check bin/logline.js && node --check src/cli.js && node --check src/readers/index.js && node --check src/ts.js && node --check src/merge.js && node --check src/group.js && node --check src/emit.js"
+  }
+}
