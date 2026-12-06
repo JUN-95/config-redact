@@ -111,15 +111,6 @@ async function run(argv, io, options = {}) {
     return 2;
   }
 
-  if (positionals[0] === 'rules') {
-    if (!flags.list || positionals.length !== 1) {
-      err.write('用法：iamaudit rules --list\n');
-      return 2;
-    }
-    out.write(JSON.stringify(listRules(), null, 2) + '\n');
-    return 0;
-  }
-
   const format = flags.format || 'md';
   if (format !== 'md' && format !== 'json') {
     err.write(`--format 仅支持 md|json，收到 ${format}\n`);
@@ -139,6 +130,16 @@ async function run(argv, io, options = {}) {
 
   const maskAccount = flags.noMaskAccount ? false : (flags.maskAccount === undefined ? true : flags.maskAccount === 'true');
   const auditOptions = { failOn, maskAccount };
+
+  // rules 子命令同样经过参数校验，避免 --format bad 等无效值被静默忽略。
+  if (positionals[0] === 'rules') {
+    if (!flags.list || positionals.length !== 1) {
+      err.write('用法：iamaudit rules --list\n');
+      return 2;
+    }
+    out.write(JSON.stringify(listRules(), null, 2) + '\n');
+    return 0;
+  }
 
   if (positionals.length === 0) {
     err.write('缺少 policy 文件参数（或 rules --list）\n');

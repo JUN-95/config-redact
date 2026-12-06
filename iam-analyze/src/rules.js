@@ -30,6 +30,12 @@ const READ_VERBS = [
   'is', 'can', 'check', 'lookup', 'browse', 'fetch', 'retrieve', 'peek', 'batchget'
 ];
 
+// 空对象、空数组、非对象 Condition 都不提供任何约束，等同缺 Condition。
+function hasEffectiveCondition(condition) {
+  if (condition === null || condition === undefined || typeof condition !== 'object') return false;
+  return Object.keys(condition).length > 0;
+}
+
 function listRules() {
   return {
     rules: RULES.map((r) => ({ ...r })),
@@ -60,7 +66,9 @@ function analyze(statements, options = {}) {
 
   for (let index = 0; index < statements.length; index++) {
     const statement = statements[index];
-    const base = `Statement[${index}]`;
+    // 空 Statement 在 parse 阶段被过滤，数组下标会前移；报告必须回指源文件真实下标。
+    const sourceIndex = statement.sourceIndex === undefined ? index : statement.sourceIndex;
+    const base = `Statement[${sourceIndex}]`;
 
     for (const warning of statement.warnings || []) {
       if (!warnings.includes(warning)) warnings.push(warning);
@@ -68,32 +76,36 @@ function analyze(statements, options = {}) {
 
     statement.action.forEach((action, actionIndex) => {
       if (action === '*') {
-        add('R-ACTION-ALL', 'high', index, `${base}.Action[${actionIndex}]`, suggestFor('R-ACTION-ALL', statement, base, { maskAccount }));
+        add('R-ACTION-ALL', 'high', sourceIndex, `${base}.Action[${actionIndex}]`, suggestFor('R-ACTION-ALL', statement, base, { maskAccount }));
         return;
       }
       if (/^[a-z0-9-]+:\*$/i.test(action)) {
-        add('R-ACTION-SERVICE-WILDCARD', 'medium', index, `${base}.Action[${actionIndex}]`, suggestFor('R-ACTION-SERVICE-WILDCARD', statement, base, { maskAccount }));
+        add('R-ACTION-SERVICE-WILDCARD', 'medium', sourceIndex, `${base}.Action[${actionIndex}]`, suggestFor('R-ACTION-SERVICE-WILDCARD', statement, base, { maskAccount }));
       }
     });
 
     statement.resource.forEach((resource, resourceIndex) => {
       if (resource === '*') {
-        add('R-RESOURCE-ALL', 'high', index, `${base}.Resource[${resourceIndex}]`, suggestFor('R-RESOURCE-ALL', statement, base, { maskAccount }));
+        add('R-RESOURCE-ALL', 'high', sourceIndex, `${base}.Resource[${resourceIndex}]`, suggestFor('R-RESOURCE-ALL', statement, base, { maskAccount }));
       }
     });
 
     statement.principal.forEach((principal, principalIndex) => {
       if (principal === '*') {
-        add('R-PRINCIPAL-ALL', 'high', index, `${base}.Principal[${principalIndex}]`, suggestFor('R-PRINCIPAL-ALL', statement, base, { maskAccount }));
+        add('R-PRINCIPAL-ALL', 'high', sourceIndex, `${base}.Principal[${principalIndex}]`, suggestFor('R-PRINCIPAL-ALL', statement, base, { maskAccount }));
       }
     });
 
-    if (statement.effect === 'Allow' && statement.condition === null && statement.action.some(isWriteAction)) {
-      add('R-NO-CONDITION-WRITE', 'medium', index, `${base}.Condition`, suggestFor('R-NO-CONDITION-WRITE', statement, base, { maskAccount }));
+    if (statement.effect === 'Allow' && !hasEffectiveCondition(statement.condition) && statement.action.some(isWriteAction)) {
+      add('R-NO-CONDITION-WRITE', 'medium', sourceIndex, `${base}.Condition`, suggestFor('R-NO-CONDITION-WRITE', statement, base, { maskAccount }));
     }
 
-    if (statement.notAction.length > 0 || statement.notResource.length > 0) {
-      add('R-BLACKLIST-SEMANTICS', 'medium', index, `${base}.${statement.notAction.length > 0 ? 'NotAction' : 'NotResource'}`, suggestFor('R-BLACKLIST-SEMANTICS', statement, base, { maskAccount }));
+    const notPrincipal = statement.notPrincipal || [];
+    const blacklistField = statement.notAction.length > 0 ? 'NotAction'
+      : (statement.notResource.length > 0 ? 'NotResource'
+        : (notPrincipal.length > 0 ? 'NotPrincipal' : null));
+    if (blacklistField) {
+      add('R-BLACKLIST-SEMANTICS', 'medium', sourceIndex, `${base}.${blacklistField}`, suggestFor('R-BLACKLIST-SEMANTICS', statement, base, { maskAccount }));
     }
   }
 
@@ -107,4 +119,4 @@ function analyze(statements, options = {}) {
   return { findings, warnings };
 }
 
-module.exports = { RULES, listRules, analyze, isWriteAction };
+module.exports = { RULES, listRules, analyze, isWriteAction, hasEffectiveCondition };

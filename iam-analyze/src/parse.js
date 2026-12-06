@@ -47,6 +47,7 @@ function normalizeStatement(raw, index) {
   const resource = asArray(raw.Resource).map((r) => String(r));
   const notAction = asArray(raw.NotAction).map((a) => String(a));
   const notResource = asArray(raw.NotResource).map((r) => String(r));
+  const notPrincipal = expandPrincipal(raw.NotPrincipal);
 
   for (const a of action) {
     const service = String(a).split(':')[0].toLowerCase();
@@ -60,6 +61,7 @@ function normalizeStatement(raw, index) {
     : null;
 
   return {
+    sourceIndex: index,
     sid: raw.Sid !== undefined ? String(raw.Sid) : '',
     effect: raw.Effect !== undefined ? String(raw.Effect) : '',
     action,
@@ -68,6 +70,7 @@ function normalizeStatement(raw, index) {
     principal: expandPrincipal(raw.Principal),
     notAction,
     notResource,
+    notPrincipal,
     warnings: [...new Set(warnings)]
   };
 }
@@ -76,7 +79,8 @@ function parsePolicy(text, options = {}) {
   const source = options.source || '(inline)';
   let doc;
   try {
-    doc = JSON.parse(text);
+    // Windows 工具链生成的 UTF-8 文件常带 BOM；去掉后再解析，避免误报 INVALID_JSON。
+    doc = JSON.parse(String(text).replace(/^\uFEFF/, ''));
   } catch (error) {
     throw parseError('INVALID_JSON', 'policy JSON 语法错误');
   }
@@ -90,16 +94,19 @@ function parsePolicy(text, options = {}) {
     : (Array.isArray(doc.Statement) ? doc.Statement : [doc.Statement]);
 
   // 空对象 Statement（单对象或数组中混入）视为空语句，不放行成一条 finding。
-  const STATEMENT_KEYS = ['Sid', 'Effect', 'Action', 'Resource', 'Condition', 'Principal', 'NotAction', 'NotResource'];
-  const meaningful = rawStatements.filter((raw) =>
-    raw && typeof raw === 'object' && !Array.isArray(raw) &&
-    STATEMENT_KEYS.some((key) => Object.prototype.hasOwnProperty.call(raw, key))
-  );
+  const STATEMENT_KEYS = ['Sid', 'Effect', 'Action', 'Resource', 'Condition', 'Principal', 'NotAction', 'NotResource', 'NotPrincipal'];
+  // 过滤空对象时保留原始下标，否则报告里的 Statement[N] 会指向错误语句。
+  const meaningful = rawStatements
+    .map((raw, index) => ({ raw, index }))
+    .filter(({ raw }) =>
+      raw && typeof raw === 'object' && !Array.isArray(raw) &&
+      STATEMENT_KEYS.some((key) => Object.prototype.hasOwnProperty.call(raw, key))
+    );
 
   const warnings = [];
   if (meaningful.length === 0) warnings.push('empty-policy');
 
-  const statements = meaningful.map((raw, index) => {
+  const statements = meaningful.map(({ raw, index }) => {
     const stmt = normalizeStatement(raw, index);
     for (const warning of stmt.warnings) {
       if (!warnings.includes(warning)) warnings.push(warning);

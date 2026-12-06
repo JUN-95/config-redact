@@ -40,14 +40,14 @@ iamaudit rules --list
 | `R-RESOURCE-ALL` | `Resource: "*"` | high |
 | `R-PRINCIPAL-ALL` | `Principal: "*"`（含 `{AWS:"*"}`） | high |
 | `R-ACTION-SERVICE-WILDCARD` | `Action` 形如 `s3:*` | medium |
-| `R-NO-CONDITION-WRITE` | `Allow` + 缺 Condition + 含写动作 | medium |
-| `R-BLACKLIST-SEMANTICS` | `NotAction` 或 `NotResource` 存在 | medium（需人工确认，不判 high） |
+| `R-NO-CONDITION-WRITE` | `Allow` + 缺有效 Condition + 含写动作 | medium |
+| `R-BLACKLIST-SEMANTICS` | `NotAction` / `NotResource` / `NotPrincipal` 存在 | medium（需人工确认，不判 high） |
 
-写动词按常见白名单判定；未知动词保守按"写动作"处理并标记 `unknown-service`，避免漏报。只读动作缺 Condition 不命中。
+写动词按常见白名单判定；未知动词保守按"写动作"处理并标记 `unknown-service`，避免漏报。只读动作缺 Condition 不命中。空对象、空数组或非对象 `Condition` 不提供任何约束，按"缺 Condition"处理。
 
 ## 4. 数据契约
 
-- `Statement`：`sid, effect, action[], resource[], condition, principal, notAction[], notResource[]`
+- `Statement`：`sourceIndex, sid, effect, action[], resource[], condition, principal, notAction[], notResource[], notPrincipal[]`（`sourceIndex` 保留源文件下标，空 Statement 被过滤后报告路径不偏移）
 - `Finding`：`rule, severity, statementIndex, path, suggestion`
 - `AuditReport`（单文件）：`file, findings[], counts{}, warnings[], exitCode`
 - 目录报告：`dir, files[], failures[], summary{}, counts{}, warnings[], exitCode`
@@ -66,7 +66,7 @@ iamaudit rules --list
 
 | 场景 | 处置 |
 | --- | --- |
-| JSON 语法错误 | 拒绝该文件（单文件退出 2，目录记 `failures` 并继续），reason 只记错误码 |
+| JSON 语法错误 | 拒绝该文件（单文件退出 2，目录记 `failures` 并继续），reason 只记错误码；UTF-8 BOM 会自动去除 |
 | 缺 `Statement` / 非 IAM 结构 | 拒绝，退出 2 |
 | `Statement` 为空数组或空对象 | 放行 + 标记 `empty-policy`，零 finding |
 | 未知 action 服务前缀 | 放行 + 标记 `unknown-service`，建议给通用占位符 |
@@ -77,7 +77,7 @@ iamaudit rules --list
 - 纯本地分析，不上传、不联网、不调用任何云 API。
 - 默认只读，不修改任何策略文件。
 - `findings` 不含 policy 原文片段；`path` 是内部索引路径（如 `Statement[0].Action[1]`）。
-- 账号 ID 默认掩码为 `ACCOUNT_ID`；`--no-mask-account` 需显式传入。
+- 账号 ID 默认掩码为 `ACCOUNT_ID`；`--no-mask-account` 需显式传入。掩码是纵深防御：当前规则集的建议文本由 action 前缀生成，本身不含策略原文的账号 ID；`maskAccount()` 保证任何后续引入账号 ID 的建议路径也被脱敏。
 - 报告中的建议是占位符模板，需人工填入真实资源名。
 
 ## 8. 已知限制
@@ -94,7 +94,7 @@ iamaudit rules --list
 
 ```bash
 npm run check   # 6 个源文件语法检查
-npm test        # node --test，39 条断言全绿
+npm test        # node --test，45 条断言全绿（含 6 条 bug 回归测试）
 ```
 
-端到端实测：`Plan/21` §5 记录了真实本机 JSON 拒绝档位、合成宽泛策略命中、三档退出码、掩码、幂等与目录批量汇总的命令与退出码。
+端到端实测：`Plan/21` §5 记录了真实本机 JSON 拒绝档位、合成宽泛策略命中、三档退出码、掩码、幂等与目录批量汇总的命令与退出码；§7 记录了交付后 bug 排查的 6 个缺陷、修复与回归证据。

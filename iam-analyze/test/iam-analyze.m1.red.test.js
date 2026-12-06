@@ -8,7 +8,7 @@ const test = require('node:test');
 
 const { parsePolicy } = require('../src/parse');
 const { RULES, listRules, analyze } = require('../src/rules');
-const { suggestFor, resourcePlaceholder, conditionTemplate } = require('../src/suggest');
+const { suggestFor, resourcePlaceholder, conditionTemplate, maskAccount } = require('../src/suggest');
 const { emitMd, emitJson, countFindings } = require('../src/report');
 const { run, parseArgs } = require('../src/cli');
 
@@ -182,10 +182,11 @@ test('M1-13 conditionTemplate 给出可直接复制的 Condition 模板', () => 
   assert.match(template, /aws:PrincipalTag/);
 });
 
-test('M1-14 suggestFor 默认掩码账号 ID，不含 12 位数字账号', () => {
-  const statement = statementsOf({ Statement: [{ Effect: 'Allow', Action: 's3:*', Resource: 'arn:aws:s3:::123456789012-qa/*' }] })[0];
-  const suggestion = suggestFor('R-RESOURCE-ALL', statement, 'Statement[0].Resource[0]', { maskAccount: true });
-  assert.ok(!/\b\d{12}\b/.test(suggestion));
+test('M1-14 maskAccount 直接掩码 12 位账号 ID（建议文本本身不含原文账号，掩码属纵深防御）', () => {
+  const arn = 'arn:aws:iam::123456789012:role/app';
+  assert.equal(maskAccount(arn), 'arn:aws:iam::ACCOUNT_ID:role/app');
+  assert.ok(!/\b\d{12}\b/.test(maskAccount(arn)));
+  assert.equal(maskAccount('s3:GetObject'), 's3:GetObject');
 });
 
 test('M1-15 emitJson 输出契约字段，findings 不含 policy 原文片段', () => {
@@ -199,7 +200,7 @@ test('M1-15 emitJson 输出契约字段，findings 不含 policy 原文片段', 
   const parsed = JSON.parse(emitJson(report));
   assert.deepEqual(Object.keys(parsed).sort(), ['counts', 'exitCode', 'file', 'findings', 'warnings']);
   assert.ok(!JSON.stringify(parsed).includes('qa-reports'));
-  assert.ok(!/\b\d{12}\b/.test(emitJson(report)));
+  // 账号掩码由 M1-14 直接覆盖；本样本不含 12 位数字，在此断言会恒真，已移除。
 });
 
 test('M1-16 emitMd 含严重度、Statement 索引与建议', () => {
@@ -318,4 +319,80 @@ test('M1-26 幂等：同一输入重复执行输出字节一致，源文件 mtim
   await run([file, '--format', 'json'], second.io);
   assert.equal(first.state.stdout, second.state.stdout);
   assert.equal(fs.statSync(file).mtimeMs, before);
+});
+
+// 以下为 bug 排查后补的回归测试，覆盖此前 39 条未触及的失败路径。
+
+test('M1-27 目录批量默认 md 模式：不崩溃且含目录/文件/命中/失败信息', async () => {
+  const dir = writeTempDir({
+    'a-wide.json': JSON.stringify(WIDE),
+    'b-broken.json': '{ broken',
+    'c-ok.json': JSON.stringify(COMPLIANT)
+  });
+  const { io, state } = makeIo();
+  const code = await run([dir], io); // 不传 --format，走默认 md
+  assert.equal(code, 1);
+  assert.match(state.stdout, /IAM 权限审计（目录批量）/);
+  assert.ok(state.stdout.includes(dir));
+  assert.match(state.stdout, /失败 1/);
+  assert.match(state.stdout, /R-ACTION-ALL/);
+  assert.match(state.stdout, /b-broken\.json: INVALID_JSON/);
+  assert.ok(!state.stderr.includes('Cannot read'));
+});
+
+test('M1-28 空/无效 Condition 等同缺 Condition，写动作仍命中', () => {
+  for (const condition of [{}, [], 'x']) {
+    const result = analyze(statementsOf({
+      Statement: [{ Effect: 'Allow', Action: 's3:PutObject', Resource: 'arn:aws:s3:::qa/*', Condition: condition }]
+    }));
+    assert.ok(result.findings.some((f) => f.rule === 'R-NO-CONDITION-WRITE'), `Condition=${JSON.stringify(condition)}`);
+  }
+  const withCondition = analyze(statementsOf({
+    Statement: [{
+      Effect: 'Allow', Action: 's3:PutObject', Resource: 'arn:aws:s3:::qa/*',
+      Condition: { StringEquals: { 'aws:PrincipalTag/team': 'qa' } }
+    }]
+  }));
+  assert.ok(!withCondition.findings.some((f) => f.rule === 'R-NO-CONDITION-WRITE'));
+});
+
+test('M1-29 Statement 混入空对象时路径保留原始索引', () => {
+  const result = analyze(statementsOf({
+    Statement: [
+      {},
+      { Effect: 'Allow', Action: '*', Resource: '*' },
+      { Effect: 'Allow', Action: 's3:*', Resource: 'arn:aws:s3:::qa/*' }
+    ]
+  }));
+  const actionAll = result.findings.find((f) => f.rule === 'R-ACTION-ALL');
+  assert.equal(actionAll.statementIndex, 1);
+  assert.equal(actionAll.path, 'Statement[1].Action[0]');
+  const serviceWildcard = result.findings.find((f) => f.rule === 'R-ACTION-SERVICE-WILDCARD');
+  assert.equal(serviceWildcard.statementIndex, 2);
+});
+
+test('M1-30 带 UTF-8 BOM 的 policy JSON 正常解析', () => {
+  const parsed = parsePolicy('\uFEFF' + JSON.stringify({
+    Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }]
+  }));
+  assert.equal(parsed.statements.length, 1);
+  assert.equal(parsed.statements[0].action[0], '*');
+});
+
+test('M1-31 NotPrincipal 命中黑名单语义，path 指向 NotPrincipal', () => {
+  const result = analyze(statementsOf({
+    Statement: [{ Effect: 'Allow', NotPrincipal: { AWS: '*' }, Action: 's3:*', Resource: 'arn:aws:s3:::qa/*' }]
+  }));
+  const f = result.findings.find((x) => x.rule === 'R-BLACKLIST-SEMANTICS');
+  assert.ok(f);
+  assert.equal(f.path, 'Statement[0].NotPrincipal');
+  assert.match(f.suggestion, /NotPrincipal/);
+});
+
+test('M1-32 rules 子命令同样校验无效参数', async () => {
+  const { io, state } = makeIo();
+  assert.equal(await run(['rules', '--list', '--format', 'bad'], io), 2);
+  assert.match(state.stderr, /--format/);
+  const ok = makeIo();
+  assert.equal(await run(['rules', '--list'], ok.io), 0);
 });

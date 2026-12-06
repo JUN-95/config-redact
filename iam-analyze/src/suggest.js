@@ -65,7 +65,7 @@ function suggestFor(rule, statement, path, options = {}) {
     case 'R-NO-CONDITION-WRITE':
       return wrap(conditionTemplate());
     case 'R-BLACKLIST-SEMANTICS':
-      return wrap('黑名单语义需人工确认：NotAction/NotResource 会放行未列出的动作/资源，确认是否改成显式白名单');
+      return wrap('黑名单语义需人工确认：NotAction/NotResource/NotPrincipal 会放行未列出的动作/资源/主体，确认是否改成显式白名单');
     default:
       return wrap('请人工确认该项权限范围，并收紧到具体动作与资源');
   }
