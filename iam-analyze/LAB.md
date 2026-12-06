@@ -1,7 +1,7 @@
 # 实验手册：iamanalyze（IAM 策略最小权限分析器）
 
-> 工具成熟度：**未实现**。本目录目前只有 `PROMPT.md` / `TECH.md` 规格，没有可执行代码。
-> 下方"规格命令"区块的命令**仅作设计展示，不可运行**；真正能跑的是"手工等价实验"。
+> 工具成熟度：**已实现 M0/M1**（2026-12-06）。可执行入口 `node bin/iamaudit.js`，39 条单测全绿，真实端到端见 `Plan/21` §5。
+> 下方"规格命令"区块现在可用（把 `iamaudit` 替换为 `node bin/iamaudit.js`，命令名仍为 `iamaudit`）；"手工等价实验"保留作原理演示。
 > 规格来源：`PROMPT.md:60-62`（接口契约）、`TECH.md:69-71`（退出码）。
 
 ## 0. 这个实验能让你认识到什么
@@ -22,12 +22,12 @@
 
 **注意**：工具名叫 `iam-analyze`，但 CLI 命令名是 `iamaudit`（`PROMPT.md:60`）——实现目标名与命令名不一致，这是这批工具的普遍现象。
 
-## 2. 规格命令（设计展示，尚未实现，不可运行）
+## 2. 规格命令（已实现，用 node 入口调用）
 
 ```bash
-# 来自 PROMPT.md:60-62，当前没有实现
-iamaudit <policy.json|dir> --format md|json --fail-on high|medium|low
-iamaudit rules --list
+# 来自 PROMPT.md:60-62，已实现；把 iamaudit 换成 node bin/iamaudit.js
+node bin/iamaudit.js <policy.json|dir> --format md|json --fail-on high|medium|low
+node bin/iamaudit.js rules --list
 ```
 
 退出码由 `--fail-on` 阈值控制：`0` = 低于阈值；`1` = 达到或超过阈值；`2` = 输入错误（`PROMPT.md:62`）。`--mask-account` 账号 ID 掩码默认开启（`PROMPT.md:88`）。
@@ -135,8 +135,9 @@ for f in "$LAB"/policies/*.json; do echo "=== $f ==="; node "$LAB/audit.js" "$f"
 
 | 现象 | 原因 | 解决 |
 | --- | --- | --- |
-| `iamaudit` 命令不存在 | 工具未实现 | 用手工脚本；等实现后再跑规格命令 |
-| Statement 是对象不是数组 | IAM 允许单对象形式 | 手工脚本用 `asArray` 兼容；规格也要求兼容（`PROMPT.md:67`） |
+| `iamaudit` 命令不存在 | 入口是 `node bin/iamaudit.js`，未注册全局命令 | 在 `iam-analyze/` 目录用 `node bin/iamaudit.js ...` 调用 |
+| 手工脚本与真实工具输出条数不同 | 手工脚本只演示 4 条简化规则；真实工具有 6 条规则（含 Principal/黑名单） | 以 `README.md` §3 的规则集为准；手工脚本仅作原理演示 |
+| Statement 是对象不是数组 | IAM 允许单对象形式 | 手工脚本与真实工具都用 `asArray` 兼容（`PROMPT.md:67`） |
 | 退出码 1 以为出错 | 1 = 达到阈值，是设计契约 | 见 `PROMPT.md:62` |
 
 ## 5. 清理
@@ -148,10 +149,10 @@ cd "E:/Tools/tool-ideas"
 
 ## 6. 边界与诚实声明
 
-- `iamaudit` 命令、数据契约（`Statement` / `Finding` / `AuditReport`）全部来自规格，**当前没有实现**（`PROMPT.md:53-62`）。
-- 手工脚本是等价演示：只实现四条示例规则，不做账号级可达性分析、不调用 AWS API（`PROMPT.md:35-37`），也不做 --mask-account 的账号 ID 掩码。
-- 规则基于静态字符串/正则匹配，无语义推理；真实工具的规则集更完整（`PROMPT.md:68-71`）。
-- 样本是合成策略，不含真实账号 ID。
+- 真实工具已实现 M0/M1：命令入口 `node bin/iamaudit.js`，数据契约（`Statement` / `Finding` / `AuditReport`）按规格落地，验证命令与退出码见 `README.md` 与 `Plan/21`。
+- 手工脚本是等价演示：只实现四条示例规则，不做账号级可达性分析、不调用 AWS API（`PROMPT.md:35-37`），也不做 --mask-account 的账号 ID 掩码；真实工具六条规则、默认掩码账号 ID。
+- 规则基于静态字符串/正则匹配，无语义推理；真实工具也不判定策略"正确"与否，只标宽的形态（`PROMPT.md:68-71`）。
+- 本机 0 个真实 IAM policy 文件（7805 个候选配置扫描，见 `Plan/20`）；本节与真实端到端样本均为合成策略，不含真实账号 ID，未伪造真实业务证据。
 
 ## 7. 资料来源
 
