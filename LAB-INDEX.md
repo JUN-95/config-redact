@@ -16,7 +16,7 @@
 | 07 | cost-diff | `costx` | ⚙️ 未实现 | 痛点复现 + 手工等价 | [LAB](./cost-diff/LAB.md) |
 | 08 | port-scan | `portx` | ⚙️ 未实现 | 痛点复现 + 手工等价 | [LAB](./port-scan/LAB.md) |
 | 09 | config-unify | `cfguni` | ⚙️ 未实现 | 痛点复现 + 手工等价 | [LAB](./config-unify/LAB.md) |
-| 10 | k8s-validate | `k8scheck` | ⚙️ 未实现 | 痛点复现 + 手工等价 | [LAB](./k8s-validate/LAB.md) |
+| 10 | k8s-validate | `k8scheck` | ✅ 已实现 35/35 | **真机可跑** | [LAB](./k8s-validate/LAB.md) |
 | 11 | log-timeline | `logline` | ⚙️ 未实现 | 痛点复现 + 手工等价 | [LAB](./log-timeline/LAB.md) |
 
 **⚙️ 未实现的含义**：该工具只有 `PROMPT.md` / `TECH.md` 设计文档，没有可执行代码。手册里的"规格命令"区块展示设计接口（**不可运行**），真正能跑的是"手工等价实验"——用 `node` / shell 复现工具的核心判断，让你理解它为什么值得做。
@@ -54,7 +54,7 @@
 | cost-diff ⚙️ | `costx <plan.json> --prices prices.json --region ap-east-1` | 0 完成 / 1 价格表错误 / 2 plan 错误 |
 | port-scan ⚙️ | `portx list [--port 4173] [--json]` / `portx kill <port> [--yes]` | 0 成功 / 1 不存在或受保护 / 2 平台不可用 |
 | config-unify ⚙️ | `cfguni convert <file> --to yaml\|json\|toml [--out <file>]` | 0 成功 / 1 需转换 / 2 解析错误 |
-| k8s-validate ⚙️ | `k8scheck <file\|dir> --format md\|json` | 0 通过 / 1 有违规 / 2 YAML 错误 |
+| k8s-validate | `k8scheck <file\|dir> [--rules rules.json] --format md\|json` / `rules --print-default` | 0 通过 / 1 有违规 / 2 YAML 或规则错误 |
 | log-timeline ⚙️ | `logline a.log b.log --trace abc123 --format md` | 0 成功 / 1 全失败 / 2 文件不存在 |
 
 ## 通用实验约定

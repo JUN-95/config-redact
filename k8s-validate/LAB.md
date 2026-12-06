@@ -1,8 +1,8 @@
 # 实验手册：k8scheck（K8s YAML 离线校验器）
 
-> 工具成熟度：**未实现**。本目录目前只有 `PROMPT.md` / `TECH.md` 规格，没有可执行代码。
-> 下方"规格命令"区块的命令**仅作设计展示，不可运行**；真正能跑的是"手工等价实验"。
-> 规格来源：`PROMPT.md:60-62`（接口契约）、`TECH.md:69-71`（退出码）。
+> 工具成熟度：**已实现**，`npm test` 35/35 全绿；真实 manifest + KubePilot deploy 目录端到端 15/15 true。
+> 下方规格命令均可直接运行；"手工等价实验"保留作对照，展示没有工具时要做多少事。
+> 规格来源：`PROMPT.md:60-62`（接口契约）、`TECH.md:69-71`（退出码）；命令行入口为 `bin/k8scheck.js`。
 
 ## 0. 这个实验能让你认识到什么
 
@@ -22,15 +22,54 @@
 
 **注意**：工具名 `k8s-validate`，CLI 命令名 `k8scheck`（`PROMPT.md:60`）。规格明确"不连集群、不做完整 OpenAPI schema 校验、不联网拉 CRD"（`PROMPT.md:35-37`）——它只是团队规范检查器，不保证 manifest 能被集群接受（`TECH.md:145`）。
 
-## 2. 规格命令（设计展示，尚未实现，不可运行）
+## 2. 规格命令（已实现，可直接运行）
 
 ```bash
-# 来自 PROMPT.md:60-62，当前没有实现
-k8scheck <file|dir> [--rules rules.json] --format md|json
-k8scheck rules --print-default
+cd E:/Tools/tool-ideas/k8s-validate
+node bin/k8scheck.js <file|dir> [--rules rules.json] --format md|json
+node bin/k8scheck.js rules --print-default
+npm test           # node --test，35/35
+npm run check      # 全部源文件语法检查
 ```
 
-退出码：`0` = 通过；`1` = 有违规；`2` = YAML 解析错误（`PROMPT.md:62`）。
+退出码：`0` = 通过；`1` = 有违规；`2` = YAML 解析错误 / 规则文件错误 / 路径不存在 / 参数非法（`PROMPT.md:62`，已实现）。
+
+工具本体最小闭环（合成样本，全程不输出原值）：
+
+```bash
+LAB=$(mktemp -d)
+cat > "$LAB/web.yaml" <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: nginx:latest
+          resources:
+            requests:
+              cpu: 100m
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+EOF
+node bin/k8scheck.js "$LAB/web.yaml" --format json    # 退出码 1：仅 NO_LATEST_IMAGE 命中
+node bin/k8scheck.js "$LAB/web.yaml" --format md      # 同一结果，Markdown 呈现
+node bin/k8scheck.js "$LAB" --format json             # 目录批量，含 files[] 与 summary
+node bin/k8scheck.js rules --print-default            # 退出码 0，四条默认规则
+rm -rf "$LAB"
+```
+
+真实证据与完整端到端见 `../Plan/18`、`../Plan/19`；真实 manifest 行号映射、KubePilot deploy 目录批量与零原值均已验证。
 
 ## 3. 手工等价实验
 
@@ -196,10 +235,11 @@ grep -n 'image:.*:latest' "$LAB/multi.yaml"
 
 | 现象 | 原因 | 解决 |
 | --- | --- | --- |
-| `k8scheck` 命令不存在 | 工具未实现 | 用手工脚本；等实现后再跑规格命令 |
+| `k8scheck: command not found` | 没有全局安装/别名 | 用 `node bin/k8scheck.js`（本仓库根目录执行） |
 | 只想看 schema 错误 | 本工具不做完整 schema 校验 | 用 `kubectl --dry-run` 或 kubeval（需联网/集群） |
-| 行号对不上 | 手工脚本按行扫描，含注释空行 | 真实工具有 docIndex + startLine 精确定位（`PROMPT.md:53`） |
+| 行号对不上 | 手工脚本按行扫描，含注释空行 | 真实工具有 docIndex + 物理行映射精确定位（`PROMPT.md:53`） |
 | 退出码 1 以为出错 | 1 = 有违规，是设计契约 | 见 `PROMPT.md:62` |
+| Ansible YAML 被报缺 kind | 把非 K8s YAML 误判为 manifest | 已修：无顶层 `kind` 的文档跳过，退出 0 零 finding |
 
 ## 5. 清理
 
@@ -210,10 +250,10 @@ cd "E:/Tools/tool-ideas"
 
 ## 6. 边界与诚实声明
 
-- `k8scheck` 命令、`Manifest` / `Finding` / `ValidateReport` 数据契约全部来自规格，**当前没有实现**（`PROMPT.md:53-62`）。
-- 手工脚本只实现 5 条示例规则；真实工具的规则集可通过 `--rules rules.json` 配置（`PROMPT.md:60,88`），且规则文件禁止脚本字段（`PROMPT.md:88`）。
+- `k8scheck` 命令、`Manifest` / `Finding` / `ValidateReport` 数据契约来自规格（`PROMPT.md:53-62`），**已实现**：入口 `bin/k8scheck.js`，35/35 测试全绿。
+- 手工脚本只实现 5 条示例规则；真实工具默认四条规范规则 + 必填校验，规则集可通过 `--rules rules.json` 调整（`PROMPT.md:60,88`），规则文件禁止脚本字段（`PROMPT.md:88`）。
 - 明确不是完整 schema 校验器，**不保证 manifest 能被集群接受**（`TECH.md:145`）；不连集群、不拉 CRD。
-- 样本是合成 manifest，不含真实集群信息。
+- 手工等价样本是合成 manifest；工具本体的真实验证使用教学环境 manifest 与 KubePilot deploy 目录，报告零原值。
 
 ## 7. 资料来源
 
