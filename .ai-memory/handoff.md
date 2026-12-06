@@ -1,9 +1,9 @@
 # 交接检查点
 
-**更新时间**: 2026-12-05 20:35
+**更新时间**: 2026-12-06 10:55
 **当前目标**: config-redact M2（配置脱敏器 K8s Secret 特化 + 批量目录）
-**当前阶段**: M2 Wave 1（红灯测试 + 骨架）已完成，Wave 2（K8s Secret 特化）待开始
-**完成度**: M0 4/4 Wave（已提交 `7b6749d`）；M1 4/4 Wave（Wave 1 已提交 `3f249fb`，Wave 2–4 已提交 `33e3059`）；M2 1/4 Wave（未提交）
+**当前阶段**: M2 Wave 3（批量目录）已完成，Wave 4（缺口修复 + README + 端到端）待开始
+**完成度**: M0 4/4 Wave（已提交 `7b6749d`）；M1 4/4 Wave（Wave 1 已提交 `3f249fb`，Wave 2–4 已提交 `33e3059`）；M2 3/4 Wave（Wave 1 已提交 `4613656`，Wave 2–3 未提交）
 
 ## 交接（四字段）
 
@@ -22,7 +22,9 @@
   - M1 Wave 4 完成：`rules.js` 增加 `matchEntry()`（键名+值组合，`matchBy` 取 key/value/both，键名命中整值遮盖优先）；walk/render 四格式统一接线，URI 口令按 span 只遮片段保留 scheme/user/host，`span` 非枚举不进 scan 输出。README 补 M1 段并披露 base64 保守过遮、安全摘要终态。证据：`npm run check` 退出 0；`node --test` 43/43 pass；真实样本端到端 15/15 与 M0 回归/拒绝档位 8/8 全 true。SELF-AUDIT 已写入 `Plan/9` 文末。Wave 2–4 一并提交 `33e3059`（7 files changed, 532 insertions(+), 52 deletions(-)），提交前 `git diff --cached --check` 退出 0，提交后工作区干净。
   - M2 前置证据：新增 `Plan/10. config-redact-M2_真实使用证据.md`。本地唯一真实 K8s Secret 为 `E:\cloud computing\project\KubePilot\deploy\secret.yaml`（占位模板，3 字段全含 TOKEN/KEY）；同目录 5 个 YAML 构成真实批量场景（deployment.yaml 注释 `kubectl apply -f deploy/`），ConfigMap 的 data 为普通配置提供误遮边界。M1 实跑：Secret 3 条全 `matchBy=key`（偶然覆盖，非 K8s 语义）、ConfigMap 未误遮、目录模式退出码 2 被拒、幂等成立。暴露 4 个缺口：K8s 语义未识别、YAML 空值行被误遮且无 warning、`---` 触发 3 条 `no-colon` 噪声、无批量目录模式。未找到 `data:` base64 真实样本，不伪造。全程未输出字段原值，未改任何真实样本。
   - 用户三项裁决（M2 PLAN-GATE，2026-12-05 20:15）：①强制全遮严格限定 `kind: Secret` 的 `data`/`stringData`，ConfigMap 保持按规则判断；②批量逐文件 + 汇总上报，单文件失败记入清单继续处理；③YAML 空值放行与 `---` 排除 `no-colon` 在 M2 一并修。详见 `Plan/11` §1.2。
-  - M2 Wave 1 完成：新增 `Plan/11. config-redact-M2_plan.md`（五段方案 + 三池自审 + Wave 1–4 出口）与 `test/config-redact.m2.red.test.js`（18 条红灯断言：Secret 特化 6、批量目录 8、缺口修复 4）。骨架：`walk.detectK8sSecret()` 抛 `[NOT_IMPLEMENTED]`，既有 `readAndWalk`/`detectFormat` 行为不变。证据：`npm run check` 退出 0；`node --test --test-reporter=tap` 61 tests / 43 pass / 18 fail，43 pass 即 M0/M1 既有断言全绿，18 fail 全为 M2 未实现。首跑 2 条假阳性（目录 scan 零原值、apply 拒绝无 --out 被单文件错误路径满足），已加批量结构与目录专属错误提示断言修正，重跑 18 条全红。受保护文件未改，`git diff --check` 无空白错误。
+  - M2 Wave 1 完成：新增 `Plan/11. config-redact-M2_plan.md`（五段方案 + 三池自审 + Wave 1–4 出口）与 `test/config-redact.m2.red.test.js`（18 条红灯断言：Secret 特化 6、批量目录 8、缺口修复 4）。骨架：`walk.detectK8sSecret()` 抛 `[NOT_IMPLEMENTED]`，既有 `readAndWalk`/`detectFormat` 行为不变。证据：`npm run check` 退出 0；`node --test --test-reporter=tap` 61 tests / 43 pass / 18 fail，43 pass 即 M0/M1 既有断言全绿，18 fail 全为 M2 未实现。首跑 2 条假阳性（目录 scan 零原值、apply 拒绝无 --out 被单文件错误路径满足），已加批量结构与目录专属错误提示断言修正，重跑 18 条全红。受保护文件未改，`git diff --check` 无空白错误。已提交 `4613656`。
+  - M2 Wave 2 完成：`src/walk.js` 实现 `detectK8sSecret(text, format)`（YAML 按文档粒度、JSON 按根 kind）与 `yamlSecretMap(text)` 行映射；`walkYaml` 对 Secret 的 data/stringData 段无条件记 `matchBy='secret'`，`walkJson` 对根为 Secret 的 data/stringData 子树强制命中；`src/render.js` 的 YAML 复用同映射整值遮盖、JSON 用 `maskSecretData` 子树遮盖，base64 不解码、保留引号/注释/缩进且幂等。value 仍非枚举（序列化零原值、diff 内部可读）。证据：`npm run check` 退出 0；`node --test --test-reporter=tap` 61 tests / 50 pass / 11 fail，6 条 Secret 断言全绿、既有 43 条保持，剩余 11 fail 为 Wave 3（8）与 Wave 4（3）；边界校验 detect/ConfigMap 反例/多文档粒度/整值遮盖/幂等全 true，序列化零原值 + value 非枚举 + 内部可读 4/4 true。注意：首轮边界校验中 `secret_enum_clean=false` 是校验写法误把非枚举属性当泄露，按属性描述符复核后通过，实现未改。
+  - M2 Wave 3 完成：`src/cli.js` 新增 `isDirectory()` / `listBatchFiles()`（只枚举顶层已知扩展名普通文件，不递归）、`safeReason()`（失败只用错误码，不回显 `error.message`）、`batchExitCode()`（有命中优先退出 1，无命中有失败退出 2，全干净退出 0）与 `scanDirectory()` / `applyDirectory()` 两个目录分支；`scan`/`apply` 入口先判目录再分流，单文件路径逐字未改。目录 apply 逐文件渲染、写 `--out` 同名文件、目标已存在无 `--force` 记 `output-exists` 失败并继续、`--dry-run` 只输出安全摘要不写盘、`--out` 等于源目录或无 `--out` 均退出 2。证据：`npm run check` 退出 0；`node --test --test-reporter=tap` 61 tests / 58 pass / 3 fail——8 条批量断言全绿，6 条 Secret 与既有 43 条保持，剩余 3 fail 属 Wave 4（YAML 空值 2 + `---` 噪声 1）。边界布尔校验 6/6 true（干净目录退出 0、table 汇总、out 等于源目录拒绝、`--force` 覆盖、`--show-original` 警告、缺失路径退出 2）。受保护文件未改，未输出字段原值，未改真实样本。
 - **相关文件**：
   - `Plan/7. config-redact-M0_plan.md`（方案 + 门禁 + Wave 出口 + 四波证据 + SELF-AUDIT）
   - `Plan/9. config-redact-M1_plan.md`（方案 + 三项裁决 + 四波证据 + SELF-AUDIT）
@@ -34,11 +36,10 @@
   - `config-redact/{PROMPT.md,TECH.md,LAB.md}`（规格与实验手册，全部只读）
   - `.ai-memory/20261202/daily.md`（蒸馏索引）
 - **未完成项（下一步 + 入口）**：
-  - Wave 2：在 `src/walk.js` / `src/render.js` 实现 `detectK8sSecret()` 与 Secret 段强制全遮（`data`/`stringData` 全字段、`matchBy='secret'`、base64 不解码整值遮、多文档按文档粒度）；让 6 条 Secret 断言转绿，ConfigMap 反例不误遮，既有 43 条保持全绿。
-  - Wave 3：`src/cli.js` 实现批量目录 scan/apply + 逐文件结果 + failures + summary + 退出码 0/1/2；Wave 4：空值/`---` 修复 + README M2 段 + 真实 KubePilot deploy 目录端到端 + SELF-AUDIT。
-  - 当前 HEAD `33e3059`；Wave 1 改动（Plan/10、Plan/11、红灯测试、walk 骨架、handoff）未提交。`data:` base64 无真实样本，实现时必须标注合成验证。
+  - Wave 4：空值/`---` 修复（3 条红灯断言）+ README M2 段 + 真实 KubePilot deploy 目录端到端 + SELF-AUDIT；全量测试需 0 fail。
+  - 当前 HEAD `4613656`；Wave 2–3 改动（walk.js、render.js、cli.js、Plan/11、handoff）未提交，等用户确认后提交。`data:` base64 无真实样本，实现时必须标注合成验证。
 - **阻塞项（决策点）**：无；`verifier_status` 由 verifier 填写，Agent 不自填。
 
 ## 目标对齐
 
-用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。下一步 Wave 2：K8s Secret 特化。
+用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）与 Wave 3 批量目录（58 pass）已完成。下一步 Wave 4：缺口修复 + README + 真实目录端到端。

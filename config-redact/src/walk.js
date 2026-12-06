@@ -64,6 +64,7 @@ function walkYaml(text, options) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   const levels = [];
   const seqCounters = new Map();
+  const { dataLine } = yamlSecretMap(text);
 
   function truncate(indent) {
     while (levels.length && levels[levels.length - 1].indent >= indent) levels.pop();
@@ -74,6 +75,12 @@ function walkYaml(text, options) {
   function record(key, value, path, line) {
     if (isComplexYamlValue(value)) {
       warnings.push({ line, code: 'comment-dropped', message: '复杂 YAML 语法原样保留，未做结构解析' });
+      return;
+    }
+    // M2：Secret 的 data/stringData 段内字段强制命中，键名不敏感也遮盖；
+    // 整值遮盖（无 span），value 非枚举不进入序列化输出。
+    if (dataLine[line - 1]) {
+      pushSafeFinding(findings, { path, line, key, value, matchBy: 'secret' });
       return;
     }
     const entry = entryFor(key, value, options);
@@ -261,10 +268,11 @@ function walkJson(text, options) {
 
   const findings = [];
   const warnings = [];
+  const isSecret = detectK8sSecret(text, 'json');
 
-  function visit(node, currentPath) {
+  function visit(node, currentPath, secretData) {
     if (Array.isArray(node)) {
-      node.forEach((item, index) => visit(item, `${currentPath}[${index}]`));
+      node.forEach((item, index) => visit(item, `${currentPath}[${index}]`, secretData));
       return;
     }
     if (node === null || typeof node !== 'object') return;
@@ -274,6 +282,18 @@ function walkJson(text, options) {
       const value = node[key];
       const match = rules.matchKey(key, { rules: options.rules });
       const line = findLineForKey(text, key);
+
+      // M2：根为 Secret 时，data / stringData 子树全部标量强制命中。
+      const inSecretData = secretData === true
+        || (isSecret && currentPath === '' && (key === 'data' || key === 'stringData'));
+      if (inSecretData) {
+        if (Array.isArray(value) || (value !== null && typeof value === 'object')) {
+          visit(value, childPath, true);
+        } else if (value !== null && value !== undefined && value !== '') {
+          pushSafeFinding(findings, { path: childPath, line, key, value, matchBy: 'secret' });
+        }
+        continue;
+      }
 
       // 敏感键命中且值为数组时，逐元素记录；对象元素交给 visit 按自身键名判断。
       function collectArrayElements(array, basePath, label) {
@@ -331,11 +351,11 @@ function walkJson(text, options) {
           });
         }
       }
-      visit(value, childPath);
+      visit(value, childPath, false);
     }
   }
 
-  visit(parsed, '');
+  visit(parsed, '', false);
   return { format: 'json', findings, warnings };
 }
 
@@ -350,10 +370,76 @@ function readAndWalk(filePath, options = {}) {
   throw new Error(`未知格式 ${format}`);
 }
 
-// M2 Wave 1 骨架：K8s Secret 语义识别在 Wave 2 实现。
-// 既有 readAndWalk / detectFormat 行为不变，M1 回归网继续有效。
-function detectK8sSecret() {
-  throw new Error('[NOT_IMPLEMENTED] walk.detectK8sSecret');
+// M2：K8s Secret 语义识别。按 YAML 文档粒度判定，ConfigMap 等其他 kind 不触发强制全遮。
+// 只识别常见写法：顶层 kind: Secret（可带引号/行内注释），data / stringData 块下的标量字段。
+function isSecretKind(value) {
+  const token = stripQuotes(String(value || '').trim());
+  return token === 'Secret' || token === "'Secret'" || token === '"Secret"';
 }
 
-module.exports = { readAndWalk, detectFormat, detectK8sSecret };
+// 返回每个行号所属的文档是否为 Secret，以及该行是否位于 Secret 的 data/stringData 段内。
+function yamlSecretMap(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const docSecret = new Array(lines.length).fill(false);
+  const dataLine = new Array(lines.length).fill(false);
+
+  let current = false;
+  let inData = false;
+  let dataIndent = -1;
+
+  lines.forEach((rawLine, index) => {
+    const leading = /^[ \t]*/.exec(rawLine)[0].replace(/\t/g, '  ');
+    const indent = leading.length;
+    const content = rawLine.slice(leading.length);
+    const trimmed = content.trim();
+
+    // 文档分隔符：重置文档状态，分隔符本身不属于任何数据段。
+    if (/^---\s*$/.test(trimmed)) {
+      current = false;
+      inData = false;
+      dataIndent = -1;
+      return;
+    }
+    if (!trimmed || trimmed.startsWith('#')) return;
+
+    const colon = content.indexOf(':');
+    if (colon !== -1) {
+      const key = content.slice(0, colon).trim();
+      const value = splitInlineComment(content.slice(colon + 1), '#').value.trim();
+      if (key === 'kind') {
+        current = isSecretKind(value);
+        inData = false;
+      } else if (key === 'data' || key === 'stringData') {
+        // 仅当值为空（块映射开始）时进入段；单行值不进入。
+        if (current && !value) {
+          inData = true;
+          dataIndent = indent;
+        } else {
+          inData = false;
+        }
+      } else if (!value && inData && indent <= dataIndent) {
+        inData = false;
+      }
+    }
+    docSecret[index] = current;
+    dataLine[index] = current && inData;
+  });
+
+  return { docSecret, dataLine };
+}
+
+function detectK8sSecret(text, format) {
+  const fmt = String(format || '').toLowerCase();
+  if (fmt !== 'yaml' && fmt !== 'yml' && fmt !== 'json') return false;
+  if (fmt === 'json') {
+    try {
+      const parsed = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
+      return !!(parsed && !Array.isArray(parsed) && isSecretKind(parsed.kind));
+    } catch (error) {
+      return false;
+    }
+  }
+  return yamlSecretMap(String(text || '')).docSecret.some(Boolean);
+}
+
+module.exports = { readAndWalk, detectFormat, detectK8sSecret, yamlSecretMap };

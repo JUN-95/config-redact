@@ -117,7 +117,30 @@ function redactJson(text, options) {
     return out;
   }
 
+  // M2：Secret 的 data / stringData 子树整值遮盖，与 walk 的强制命中口径一致。
+  function maskSecretData(node) {
+    if (Array.isArray(node)) return node.map(maskSecretData);
+    if (node === null || typeof node !== 'object') return node;
+    const out = {};
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (Array.isArray(value) || (value !== null && typeof value === 'object')) {
+        out[key] = maskSecretData(value);
+      } else {
+        out[key] = MASK;
+      }
+    }
+    return out;
+  }
+
   const redacted = visit(parsed);
+  if (walk.detectK8sSecret(text, 'json')) {
+    for (const section of ['data', 'stringData']) {
+      if (Object.prototype.hasOwnProperty.call(redacted, section)) {
+        redacted[section] = maskSecretData(parsed[section]);
+      }
+    }
+  }
   const indent = detectIndent(text);
   const suffix = text.endsWith('\n') ? '\n' : '';
   return JSON.stringify(redacted, null, indent) + suffix;
@@ -167,7 +190,8 @@ function maskCoreWithEntry(core, entry) {
 }
 
 function redactYaml(text, options) {
-  return text.split(/\r?\n/).map((line) => {
+  const { dataLine } = walk.yamlSecretMap(text);
+  return text.split(/\r?\n/).map((line, index) => {
     const trimmed = line.replace(/^\uFEFF/, '').trim();
     if (!trimmed || trimmed.startsWith('#')) return line;
 
@@ -187,10 +211,18 @@ function redactYaml(text, options) {
     const { value, comment } = splitInlineComment(content.slice(colon + 1), '#');
     if (!value.trim()) return line;
     const core = value.trim();
-    const { inner } = unquoteCore(core);
-    const entry = entryFor(key, inner, options);
-    if (!entry.matched) return line;
-    const masked = replaceValuePart(value, maskCoreWithEntry(core, entry));
+
+    // M2：Secret 段强制整值遮盖（不解码 base64），保留引号/注释/缩进。
+    // maskCore 对已遮盖的 "********" 再跑一次结果相同，保证幂等。
+    let masked;
+    if (dataLine[index]) {
+      masked = replaceValuePart(value, maskCore(core));
+    } else {
+      const entry = entryFor(key, unquoteCore(core).inner, options);
+      if (!entry.matched) return line;
+      masked = replaceValuePart(value, maskCoreWithEntry(core, entry));
+    }
+    if (masked === value) return line;
     return `${leading}${itemPrefix}${content.slice(0, colon)}:${masked}${comment}`;
   }).join('\n');
 }
