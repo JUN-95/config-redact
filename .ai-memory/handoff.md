@@ -1,9 +1,9 @@
 # 交接检查点
 
-**更新时间**: 2026-12-06 11:05
-**当前目标**: config-redact M2（配置脱敏器 K8s Secret 特化 + 批量目录）—— 四波全部完成
-**当前阶段**: M2 Wave 4（缺口修复 + README + 端到端）已完成，全量 61/61；等待用户确认提交 Wave 4
-**完成度**: M0 4/4 Wave（已提交 `7b6749d`）；M1 4/4 Wave（Wave 1 已提交 `3f249fb`，Wave 2–4 已提交 `33e3059`）；M2 4/4 Wave（Wave 1 已提交 `4613656`，Wave 2–3 已提交 `e383349`，Wave 4 未提交）
+**更新时间**: 2026-12-06 11:25
+**当前目标**: config-redact M3（规则集抽取 + 片段扫描 API）—— 三波全部完成
+**当前阶段**: M3 Wave 3（README + 全量验证 + SELF-AUDIT）已完成，全量 76/76；等待用户确认提交 M3
+**完成度**: M0 4/4 Wave（已提交 `7b6749d`）；M1 4/4 Wave（已提交 `3f249fb` / `33e3059`）；M2 4/4 Wave（已提交 `4613656` / `e383349` / `98b3e76`）；M3 3/3 Wave（均未提交，HEAD `98b3e76`）
 
 ## 交接（四字段）
 
@@ -36,11 +36,16 @@
   - `config-redact/{PROMPT.md,TECH.md,LAB.md}`（规格与实验手册，全部只读）
   - `.ai-memory/20261202/daily.md`（蒸馏索引）
   - M2 Wave 4 完成：`src/walk.js` 新增 `isYamlDocMarker()`（`---`/`...` 跳过不记 `no-colon`）与 `nextYamlIndent()`（区分嵌套块与空值行），`walkYaml` 对 `key: ""`/`key:` 无子块记 `empty-value` warning 且不记 finding；`src/render.js` 的 YAML 空值行原样保留（含 Secret 段），保留引号与行内注释。`README.md` 全量更新至 M2（Secret 特化、批量目录命令/退出码/失败档位、空值与 `---` 放行、base64 无真实样本声明）。证据：`npm run check` 退出 0；`node --test --test-reporter=tap` 61 tests / 61 pass / 0 fail；真实 KubePilot deploy 端到端 10/10 true（5 文件汇总、Secret 2 处 `matchBy=secret`、空值第 14 行 warning、`rbac.yaml` `no-colon=0`、零原值、源目录未变、空值与注释保留、`REPLACE_ME` 已遮）。临时校验脚本已删除。SELF-AUDIT 已写入 `Plan/11` §7。
+  - M3 前置证据：新增 `Plan/12. config-redact-M3_真实使用证据.md`。只读扫描本机 122 个真实日志 / 321015 行（VMware `vmware.log` 及轮转），AKIA / sk- / ghp_ / URI 口令 / 密钥字段**全部 0 命中**；20 个主日志 73642 行 100% 带时间戳、10283 行含方括号 token、0 行 JSON Lines；长 base64 形态片段 3023 处（纯十六进制仅 22），`matchValue()` 对整行 0 命中 → 真实缺口是**长文本片段扫描**而非复制规则集。未输出原值、未改真实文件。
+  - 用户两项裁决（M3 PLAN-GATE，2026-12-06 11:05）：①合成注入 + 真实存量补证据（显式标注非真实泄露）；②M3 仅做规则集抽取，不实现 log-timeline 本体。详见 `Plan/12` §4。
+  - M3 Wave 1 完成：`Plan/13. config-redact-M3_plan.md`（五段方案 + 三池自审 + Wave 1–3 出口）与 `test/config-redact.m3.red.test.js`（15 条：API 契约 3、片段扫描 6、遮盖幂等 4、真实+注入 2），`src/rulekit.js` 骨架抛 `[NOT_IMPLEMENTED]`。首跑 1 条假阳性（导出面被纯形状满足），加 `doesNotThrow` 后 76 / 61 / 15 全红，既有 61 条绿。
+  - M3 Wave 2 完成：`src/rules.js` 末尾追加 `scanRulesText()`（单一规则来源、URI 去首尾锚点但仍只取口令 span、matcher 不外泄、既有导出不变）；`src/rulekit.js` 实现 `listRuleMeta` / `scanText` / `maskText`，span 非枚举、JSON 零原值、从后往前替换、幕等。首跑 URI 2 条失败（整值锚定），去锚点后 76/76 全绿。
+  - M3 Wave 3 完成：`package.json` 纳入 rulekit 语法检查并更新描述；`README.md` 增 §2.4/§3.4 API 段、证据边界与 76 条断言计数；`Plan/13` 补 S1–S3、实测证据与 §7 SELF-AUDIT。证据：`npm run check` 退出 0；`node --test` 76/76/0；真实 20 个 vmware.log `scanText` 全 `matched=false`，合成注入命中/遮盖/零原值/原文保留。
 - **未完成项（下一步 + 入口）**：
-  - 当前 HEAD `e383349`；Wave 4 改动（walk.js、render.js、README.md、Plan/11、handoff）未提交，等用户确认后提交。
-  - M2 四波已全部完成、全量 61/61。下一步须由用户发起新阶段（M3 规则集抽取需真实需求证据后才启动，不提前做）。`data:` base64 无真实样本，README 已标注合成验证。
+  - 当前 HEAD `98b3e76`；M3 改动（README.md、package.json、rules.js、rulekit.js、m3 测试、Plan/12、Plan/13、handoff）未提交，等用户确认后提交。
+  - M3 三波完成、全量 76/76。真实日志含密场景出现前不启动 log-timeline 侧接入；`data:` base64 无真实样本，README 已标注合成验证。
 - **阻塞项（决策点）**：无；`verifier_status` 由 verifier 填写，Agent 不自填。
 
 ## 目标对齐
 
-用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）、Wave 3 批量目录（58 pass）、Wave 4 缺口修复 + README + 真实目录端到端（61 pass / 0 fail）全部完成。M2 四波收官，等待用户确认提交 Wave 4。
+用户指令「接着做 M1，先拿真实使用证据来」→ 归档 `Plan/8` 并完成 M1 方案与 Wave 1 红灯骨架（`Plan/9`）；随后逐波确认 Wave 2–4，M1 四波全部完成并提交（`3f249fb`、`33e3059`）。指令「继续 M2，先采集 K8s Secret 样本证据」→ 找到本地唯一真实 K8s Secret 模板与真实批量目录，用 M1 实跑并归档 `Plan/10`。用户三项裁决后写 `Plan/11` 并完成 Wave 1 红灯骨架（61 tests / 43 pass / 18 fail）。Wave 2 K8s Secret 特化（50 pass）、Wave 3 批量目录（58 pass）、Wave 4 缺口修复 + README + 真实目录端到端（61 pass / 0 fail）全部完成。M2 四波收官并提交（`98b3e76`）。指令「M3 先按约定做一版，缺证据就补」→ 采集真实日志证据（Plan/12，凭据 0 命中），用户两项裁决后完成 M3 三波（Plan/13，76/76），等待用户确认提交 M3。

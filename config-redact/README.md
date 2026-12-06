@@ -2,7 +2,7 @@
 
 本地识别配置文件中的敏感字段并遮盖，保留结构供贴工单、写文档、发截图。不上传、不联网、不自动修改用户文件。
 
-> 当前实现为 **M2**：五种格式（`.env` / `.json` / `.yaml` / `.yml` / `.toml`）、键名 + 值特征规则、K8s Secret 特化与批量目录模式。`--dry-run` 的安全摘要是最终形态，不输出可 patch 的标准 unified diff。详见「已知限制」。
+> 当前实现为 **M3**：五种格式（`.env` / `.json` / `.yaml` / `.yml` / `.toml`）、键名 + 值特征规则、K8s Secret 特化、批量目录模式，以及可复用的规则集 API（长文本片段扫描，供 `log-timeline` 等工具调用）。`--dry-run` 的安全摘要是最终形态，不输出可 patch 的标准 unified diff。详见「已知限制」。
 
 ## 1. 环境与安装
 
@@ -14,7 +14,7 @@
 node bin/redact.js <command> [options]
 ```
 
-## 2. 当前范围（M2）
+## 2. 当前范围（M3）
 
 ### 2.1 格式
 
@@ -35,6 +35,10 @@ node bin/redact.js <command> [options]
 
 - 固定 8 个星号 `********`，保持字符串类型；`.env` 保留注释、缩进、引号风格与行尾空白，JSON 保留键序与缩进。
 - 对已脱敏文件再运行一次，五种格式均输出字节一致。
+
+### 2.4 可复用规则集（M3）
+
+- `src/rulekit.js` 提供长文本片段扫描与遮盖 API，供 `log-timeline --redact` 等工具调用；规则定义以 `src/rules.js` 为单一来源。命令示例见 §3.4。
 
 ## 3. 命令
 
@@ -124,6 +128,22 @@ node bin/redact.js rules --list
 
 目录批量在有命中时优先返回 `1`（命中即需人工处理）；无命中但有失败返回 `2`。警告与错误一律走 stderr；stdout 只输出结构化结果或 diff 摘要。
 
+### 3.4 可复用规则集 API（M3，供 log-timeline 等工具调用）
+
+```js
+const rulekit = require('./src/rulekit');
+
+rulekit.listRuleMeta();          // 规则元数据，与 rules.listAllRules() 一致
+rulekit.scanText(longLine);      // { matched, hits: [{ type, pattern, severity, span }] }
+rulekit.maskText(longLine);      // { text, hits }：只遮命中片段，保留上下文
+```
+
+- `scanText` 在长文本（如日志行）中做**片段扫描**：命中片段的 `span: { start, end }` 是原文绝对偏移；`span` 为非枚举属性，不进入 JSON 序列化，不输出原值。
+- `maskText` 按 `span` 用固定 8 星遮盖命中片段，片段外的原文（时间戳、trace id、缩进等）保留；幂等。
+- 规则定义以 `src/rules.js` 为**单一来源**；`rulekit` 不复制规则、不加载远程规则、不外泄 matcher。
+- 整值规则在片段扫描时会去掉首尾锚点以适配长文本；URI 口令仍只遮口令片段，保留 scheme/user/host。
+- 已知限制：长 base64 规则保守过遮（见「已知限制」）；该 API 是**程序接口**，不是 CLI 子命令。
+
 ## 5. 失败处置
 
 | 场景 | 处置 |
@@ -161,12 +181,13 @@ node bin/redact.js rules --list
 - `.env` 输出会把行尾统一为 LF；JSON 会按检测到的缩进重新序列化，键序保留，极端混用缩进可能被规范化。
 - 无法识别所有可能的密钥，也无法判断一个看起来像密钥的值是否真的有效。
 - 不处理二进制文件与压缩包内的配置。
+- M3 片段扫描 API 的证据边界：本机真实日志 122 文件 / 321015 行的凭据形态命中为 **0**，M3 的启动依据是设计需求（`log-timeline/TECH.md` §8）与技术缺口（整值匹配无法扫描长文本片段），**不是真实凭据命中证据**；端到端验证以真实日志为宿主、注入明显占位串（合成样本，非真实泄露）。未实现 `log-timeline` 本体或其 `--redact` CLI。
 
 ## 8. 验证
 
 ```bash
 npm run check        # 全部源文件语法检查
-npm test             # node --test，61 条断言（M0 25 + M1 18 + M2 18）全绿
+npm test             # node --test，76 条断言（M0 25 + M1 18 + M2 18 + M3 15）全绿
 ```
 
 分享测试日志时建议过滤用例名（部分用例名含示例密钥串），只保留计数与结论。
@@ -177,7 +198,7 @@ npm test             # node --test，61 条断言（M0 25 + M1 18 + M2 18）全�
 | --- | --- |
 | M0 | `.env` + JSON，键名规则 |
 | M1 | YAML / TOML + 值特征规则（含 URI 口令片段遮盖）；安全摘要定为终态 |
-| M2（当前） | K8s Secret 特化规则 + 批量目录模式 + YAML 空值/`---` 缺口修复 |
-| M3 | 与 log-timeline 共用规则集（仅在确实需要时抽取） |
+| M2 | K8s Secret 特化规则 + 批量目录模式 + YAML 空值/`---` 缺口修复 |
+| M3（当前） | 可复用规则集 API（长文本片段扫描）；不实现 `log-timeline` 本体 |
 
-后续阶段必须在前一阶段有真实使用证据后才启动。
+后续阶段必须在前一阶段有真实使用证据后才启动。M3 的真实日志凭据命中为 0，按用户裁决以「合成注入 + 真实存量」补证据，详见 `Plan/12`。

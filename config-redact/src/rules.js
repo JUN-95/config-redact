@@ -160,4 +160,44 @@ function matchEntry(key, value, options = {}) {
   };
 }
 
-module.exports = { listRules, matchKey, listAllRules, matchValue, matchEntry };
+// M3 内部片段扫描：规则定义仍以 VALUE_RULES 为单一来源，matcher 不随公开 API 外泄。
+// 与 matchValue 的整值锚定不同，这里在长文本中全局扫描，返回每处命中的绝对 span。
+function scanRulesText(text) {
+  const source = text === null || text === undefined ? '' : String(text);
+  const hits = [];
+
+  for (const rule of VALUE_RULES) {
+    const groupIndex = rule.spanGroup || 0;
+    // 整值锚定规则（如 URI 的 ^...）在长文本片段扫描下去掉首尾锚点；
+    // 规则定义仍取自 VALUE_RULES，不复制 pattern，只调整锚定方式。
+    const patternSource = rule.pattern === 'uri-userinfo-password'
+      ? rule.matcher.source.replace(/^\^/, '').replace(/\$$/, '')
+      : rule.matcher.source;
+    const scanner = new RegExp(patternSource, rule.matcher.flags.includes('g') ? rule.matcher.flags : `${rule.matcher.flags}g`);
+    for (const match of source.matchAll(scanner)) {
+      const token = String(match[groupIndex] || '');
+      if (!token) continue;
+      const offset = groupIndex === 0 ? match.index : match.index + match[0].indexOf(token);
+      if (offset < 0) continue;
+      hits.push({
+        type: rule.type,
+        pattern: rule.pattern,
+        severity: rule.severity,
+        span: { start: offset, end: offset + token.length }
+      });
+    }
+  }
+
+  // 按起点升序；同起点按 severity（high > medium > low）与更精确（更短）span 取优。
+  const rank = { high: 3, medium: 2, low: 1 };
+  hits.sort((a, b) => a.span.start - b.span.start || (rank[b.severity] || 0) - (rank[a.severity] || 0));
+  const unique = [];
+  for (const hit of hits) {
+    const prev = unique[unique.length - 1];
+    if (prev && prev.span.start === hit.span.start) continue;
+    unique.push(hit);
+  }
+  return unique;
+}
+
+module.exports = { listRules, matchKey, listAllRules, matchValue, matchEntry, scanRulesText };

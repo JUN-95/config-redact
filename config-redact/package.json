@@ -2,9 +2,9 @@
   "name": "config-redact",
   "version": "0.1.0",
   "private": true,
-  "description": "本地配置脱敏器（当前实现 M0：.env + JSON + 键名规则）",
+  "description": "本地配置脱敏器（当前实现 M3：五种格式 + K8s Secret + 批量目录 + 可复用规则集）",
   "scripts": {
     "test": "node --test",
-    "check": "node --check bin/redact.js && node --check src/rules.js && node --check src/walk.js && node --check src/render.js && node --check src/diff.js && node --check src/cli.js"
+    "check": "node --check bin/redact.js && node --check src/rules.js && node --check src/rulekit.js && node --check src/walk.js && node --check src/render.js && node --check src/diff.js && node --check src/cli.js"
   }
 }
